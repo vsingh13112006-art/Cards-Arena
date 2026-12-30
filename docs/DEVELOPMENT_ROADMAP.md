@@ -90,8 +90,8 @@ Implementation notes:
 
 ## Current status
 
-- Phase 0: foundation work in progress; CI and architecture/roadmap documentation have been added, but CI must be verified green before Phase 0 is marked complete.
-- Phase 1: next implementation milestone — Game Engine Hardening.
+- Phase 0: foundation artifacts are present; CI runs are queued and have not yet been verified green.
+- Phase 1: in progress — input validation, secure shuffle bounds, dealing validation, hand validation, player/round validation, legal-action checks, and chip-conservation coverage have been added. Full CI verification remains pending.
 - Phase 2: queued — Betting State Machine.
 - Phase 3: queued — Multiplayer Backend.
 - Current repository is a local prototype, not an online multiplayer product.
