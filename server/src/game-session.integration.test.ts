@@ -28,7 +28,9 @@ test("PostgreSQL game-session concurrency, idempotency, authorization and settle
     CREATE TABLE game_rooms (
       code varchar(6) PRIMARY KEY,
       host_user_id text NOT NULL,
-      status text NOT NULL
+      status text NOT NULL,
+      version integer NOT NULL DEFAULT 1,
+      updated_at timestamptz NOT NULL DEFAULT now()
     );
     CREATE TABLE room_members (
       room_code varchar(6) NOT NULL REFERENCES game_rooms(code) ON DELETE CASCADE,
@@ -41,7 +43,8 @@ test("PostgreSQL game-session concurrency, idempotency, authorization and settle
       room_code varchar(6) PRIMARY KEY REFERENCES game_rooms(code) ON DELETE CASCADE,
       phase text NOT NULL,
       version integer NOT NULL,
-      state jsonb NOT NULL
+      state jsonb NOT NULL,
+      updated_at timestamptz NOT NULL DEFAULT now()
     );
     CREATE TABLE game_action_receipts (
       room_code varchar(6) NOT NULL REFERENCES game_sessions(room_code) ON DELETE CASCADE,
