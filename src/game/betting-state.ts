@@ -1,5 +1,6 @@
 import { Card } from './deck';
 import { compareHands } from './compare-hands';
+import { evaluate } from './hand-evaluator';
 
 export type BettingMode = 'blind' | 'seen';
 export type BettingPlayerStatus = 'active' | 'folded' | 'winner' | 'eliminated';
@@ -176,7 +177,7 @@ function finish(state: BettingState, winners: number[], reason: BettingResult['r
     players,
     pot: 0,
     result: { winners, reason, pot: state.pot },
-    version: state.version + 1,
+    version: state.version,
   };
 }
 
@@ -213,6 +214,7 @@ export function createBettingState(
     ids.add(player.id);
     safeChipAmount(player.chips, 'Player chips');
     if (player.cards.length !== 3) throw new Error('Every player must be dealt exactly 3 cards');
+    evaluate(player.cards);
     return { ...player, cards: [...player.cards], mode: player.mode ?? 'blind', status: player.status ?? 'active' };
   });
   if (normalized.filter(player => player.status === 'active').length < 2) {
@@ -243,7 +245,7 @@ export function legalBettingActions(state: BettingState): LegalBettingActions {
   const player = state.players.find(candidate => candidate.id === state.turnPlayerId)!;
   const cost = applicableStake(state, player);
   const active = activePlayers(state);
-  const sideshowTargets = state.rules.sideshowCost === null ? [] : active
+  const sideshowTargets = state.rules.sideshowCost === null || player.chips < state.rules.sideshowCost ? [] : active
     .filter(candidate => candidate.id !== player.id && (
       !state.rules.sideshowRequiresAdjacentSeat
       || Math.abs(state.players.indexOf(candidate) - state.players.indexOf(player)) === 1
