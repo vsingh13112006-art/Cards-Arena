@@ -1,44 +1,20 @@
 # Cards Arena realtime server
 
-This is the backend foundation for the multiplayer migration. It is not yet a
-complete game server.
+Includes Supabase-authenticated Socket.IO connections and an in-memory room lobby.
 
-## Current scope
+## Events
+All requests require an authenticated socket and use an acknowledgement callback returning `{ ok: true, data }` or `{ ok: false, error }`.
 
-- Fastify HTTP process with health and readiness endpoints.
-- Socket.IO transport on the same persistent Node.js HTTP server.
-- Strict environment parsing with Zod.
-- Socket authentication through Supabase Auth's `/auth/v1/user` endpoint.
-- Authenticated Supabase user ID is attached to server-side socket data.
-- Connections fail closed when Supabase credentials are absent or invalid.
+- `room:create` — `{ maxPlayers?: number }` (2–6, default 6)
+- `room:join` — `{ code: string }`
+- `room:leave` — `{ code: string }`
+- `room:get` — `{ code: string }`; membership required
+- `room:updated` — broadcast to room members after changes
+
+Room codes are six characters, case-insensitive. The verified Supabase user ID is the identity; client-supplied IDs are never accepted. Host transfers to the next seated member on departure. Disconnects clean up membership.
 
 ## Local development
+Run `npm install` then `npm run dev`. Configure `PORT`, `HOST`, `WEB_ORIGINS`, `SUPABASE_URL`, and `SUPABASE_PUBLISHABLE_KEY`. Socket clients send the access token as `auth: { accessToken }`.
 
-From this directory:
-
-```bash
-npm install
-npm run dev
-```
-
-The server listens on port 4000 by default. Configure:
-
-- `PORT` and `HOST` for the listener.
-- `WEB_ORIGINS` as a comma-separated allowlist.
-- `SUPABASE_URL` as the Supabase project URL.
-- `SUPABASE_PUBLISHABLE_KEY` as the project's publishable (or legacy anon)
-  key. Never put a service-role or secret key in the browser.
-
-Socket clients must pass the Supabase access token in
-`auth: { accessToken }` when connecting, or as a Bearer authorization header.
-
-## Security boundary
-
-The server validates access tokens with Supabase before accepting sockets.
-It does not trust client-supplied user IDs, cards, balances, winners, turn
-ownership, or game-state transitions. Room membership authorization and
-authoritative game actions must be implemented server-side before gameplay
-events are enabled.
-
-The readiness endpoint reports whether authentication is configured; it does
-not claim that database persistence or multiplayer gameplay is ready.
+## Limitation
+Room state is in-memory and is lost on restart; this is not multi-instance safe. Neon persistence and authoritative gameplay are the next milestones. No game action trusts client-supplied cards, balances, winners, or turn ownership.
