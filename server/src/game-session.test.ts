@@ -48,3 +48,70 @@ test("completed games reveal hands to seated players", () => {
   const view = projectGameState("ABC234", completed, "user-a", members);
   assert.deepEqual(view.players[1].cards, hands[1]);
 });
+
+
+function totalChips(state: ReturnType<typeof createBettingState>): number {
+  return state.players.reduce((total, player) => total + player.chips, state.pot);
+}
+
+test("chip conservation holds through view, betting, raise, fold and settlement", async () => {
+  const members = [
+    { user_id: "user-a", seat: 0 },
+    { user_id: "user-b", seat: 1 },
+  ];
+  const hands = deal(2);
+  let state = createBettingState(members.map((member, index) => ({
+    id: member.seat,
+    name: \`Player \${member.seat + 1}\`,
+    chips: 5_000,
+    cards: hands[index],
+    mode: "blind" as const,
+    status: "active" as const,
+  })), 0, { ...PROPOSED_BETTING_RULES });
+  const initialTotal = totalChips(state);
+  const apply = (playerId: number, action: Parameters<typeof import("../../src/game/betting-state.js").applyBettingAction>[2]) => {
+    state = applyBettingAction(state, playerId, action, state.version);
+    assert.equal(totalChips(state), initialTotal, "chips plus pot must remain constant");
+  };
+
+  apply(0, { type: "view" });
+  apply(0, { type: "chaal" });
+  apply(1, { type: "chaal" });
+  apply(0, { type: "show" });
+  assert.equal(state.phase, "complete");
+  assert.equal(state.pot, 0);
+  assert.equal(totalChips(state), initialTotal);
+});
+
+test("stale and out-of-turn actions are rejected without changing state", () => {
+  const members = [{ user_id: "user-a", seat: 0 }, { user_id: "user-b", seat: 1 }];
+  const hands = deal(2);
+  const state = createBettingState(members.map((member, index) => ({
+    id: member.seat, name: \`Player \${index + 1}\`, chips: 5_000, cards: hands[index],
+    mode: "blind" as const, status: "active" as const,
+  })), 0, { ...PROPOSED_BETTING_RULES });
+  const changed = applyBettingAction(state, 0, { type: "view" }, state.version);
+  assert.throws(() => applyBettingAction(changed, 0, { type: "chaal" }, state.version), /Stale/);
+  assert.throws(() => applyBettingAction(state, 1, { type: "chaal" }, state.version), /out of turn/i);
+  assert.equal(state.version, 0);
+  assert.equal(state.pot, 0);
+  assert.equal(state.players[0].chips, 5_000);
+});
+
+test("private projections remain isolated after a player folds", () => {
+  const members = [
+    { user_id: "user-a", seat: 0 },
+    { user_id: "user-b", seat: 1 },
+    { user_id: "user-c", seat: 2 },
+  ];
+  const hands = deal(3);
+  const state = createBettingState(members.map((member, index) => ({
+    id: member.seat, name: \`Player \${member.seat + 1}\`, chips: 5_000, cards: hands[index],
+    mode: "blind" as const, status: "active" as const,
+  })), 0, { ...PROPOSED_BETTING_RULES });
+  const folded = applyBettingAction(state, 0, { type: "pack" }, state.version);
+  const view = projectGameState("ABC234", folded, "user-b", members);
+  assert.deepEqual(view.players[1].cards, hands[1]);
+  assert.equal(view.players[0].cards, null);
+  assert.equal(view.players[2].cards, null);
+});
