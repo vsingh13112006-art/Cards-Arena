@@ -1,20 +1,29 @@
-import { Card } from './deck';
+import { assertCard, Card, cardKey } from './deck';
 
-const NAMES = ['High Card', 'Pair', 'Flush', 'Sequence', 'Pure Sequence', 'Trail'];
+const NAMES = ['High Card', 'Pair', 'Flush', 'Sequence', 'Pure Sequence', 'Trail'] as const;
 export interface HandValue { category: number; name: string; vector: number[] }
 
+/** Pure, deterministic three-card evaluator. Suits never break ties. */
 export function evaluate(cards: Card[]): HandValue {
-  if (cards.length !== 3) throw new Error('A hand has exactly 3 cards');
-  const r = cards.map(c => c.rank).sort((a, b) => b - a);
-  const flush = cards.every(c => c.suit === cards[0].suit);
-  const low = r.join() === '14,3,2'; // A-2-3, the lowest sequence
-  const seq = low || (r[0] - r[1] === 1 && r[1] - r[2] === 1);
-  const make = (category: number, ...v: number[]) => ({ category, name: NAMES[category], vector: [category, ...v] });
+  if (!Array.isArray(cards) || cards.length !== 3) throw new Error('A hand has exactly 3 cards');
+  cards.forEach(assertCard);
+  if (new Set(cards.map(cardKey)).size !== 3) throw new Error('A hand cannot contain duplicate cards');
 
-  if (r[0] === r[2]) return make(5, r[0]);
-  if (seq) return make(flush ? 4 : 3, low ? 3 : r[0]);
-  if (flush) return make(2, ...r);
-  if (r[0] === r[1]) return make(1, r[0], r[2]);
-  if (r[1] === r[2]) return make(1, r[1], r[0]);
-  return make(0, ...r);
+  const ranks = cards.map(card => card.rank).sort((a, b) => b - a);
+  const flush = cards.every(card => card.suit === cards[0].suit);
+  const lowAceSequence = ranks[0] === 14 && ranks[1] === 3 && ranks[2] === 2;
+  const sequence = lowAceSequence
+    || (ranks[0] - ranks[1] === 1 && ranks[1] - ranks[2] === 1);
+  const make = (category: number, ...tieBreakers: number[]): HandValue => ({
+    category,
+    name: NAMES[category],
+    vector: [category, ...tieBreakers],
+  });
+
+  if (ranks[0] === ranks[2]) return make(5, ranks[0]);
+  if (sequence) return make(flush ? 4 : 3, lowAceSequence ? 3 : ranks[0]);
+  if (flush) return make(2, ...ranks);
+  if (ranks[0] === ranks[1]) return make(1, ranks[0], ranks[2]);
+  if (ranks[1] === ranks[2]) return make(1, ranks[1], ranks[0]);
+  return make(0, ...ranks);
 }
