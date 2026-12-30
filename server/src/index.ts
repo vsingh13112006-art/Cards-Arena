@@ -1,24 +1,182 @@
 import Fastify from "fastify";
 import { Server } from "socket.io";
+import { Pool } from "pg";
 import { env } from "./env.js";
 import { verifySupabaseAccessToken } from "./auth.js";
 import { RoomError, RoomManager } from "./room-manager.js";
-const app=Fastify({logger:{level:env.NODE_ENV==="production"?"info":"debug",redact:["req.headers.authorization","*.token","*.access_token"]}});
-const io=new Server(app.server,{cors:{origin:env.webOrigins,methods:["GET","POST"]},transports:["websocket","polling"]});
-const rooms=new RoomManager();
-io.use(async(socket,next)=>{const a=socket.handshake.auth.accessToken;const h=socket.handshake.headers.authorization;const token=typeof a==="string"?a:typeof h==="string"&&h.startsWith("Bearer ")?h.slice(7):"";try{const user=await verifySupabaseAccessToken(token,{url:env.SUPABASE_URL,publishableKey:env.SUPABASE_PUBLISHABLE_KEY});socket.data.userId=user.id;next();}catch(e){next(new Error(e instanceof Error&&e.message==="AUTH_SERVICE_UNAVAILABLE"?"AUTH_SERVICE_UNAVAILABLE":"UNAUTHENTICATED"));}});
-type Result<T>={ok:true;data:T}|{ok:false;error:string};
-function ack<T>(cb:unknown,fn:()=>T){try{const data=fn();if(typeof cb==="function")(cb as (r:Result<T>)=>void)({ok:true,data});}catch(e){if(typeof cb==="function")(cb as (r:Result<T>)=>void)({ok:false,error:e instanceof RoomError?e.code:"INTERNAL_ERROR"});}}
-io.on("connection",socket=>{
- const userId=socket.data.userId as string;
- socket.on("room:create",(payload:unknown,cb?:unknown)=>ack(cb,()=>{const n=typeof payload==="object"&&payload!==null&&"maxPlayers" in payload?Number((payload as {maxPlayers:unknown}).maxPlayers):6;const r=rooms.create(userId,socket.id,n);void socket.join(r.code);return r;}));
- socket.on("room:join",(payload:unknown,cb?:unknown)=>ack(cb,()=>{const code=typeof payload==="object"&&payload!==null&&"code" in payload?(payload as {code?:unknown}).code:undefined;if(typeof code!=="string")throw new RoomError("INVALID_ROOM_CODE");const r=rooms.join(code,userId,socket.id);void socket.join(r.code);io.to(r.code).emit("room:updated",r);return r;}));
- socket.on("room:leave",(payload:unknown,cb?:unknown)=>ack(cb,()=>{const code=typeof payload==="object"&&payload!==null&&"code" in payload?(payload as {code?:unknown}).code:undefined;if(typeof code!=="string")throw new RoomError("INVALID_ROOM_CODE");const r=rooms.leave(code,userId);void socket.leave(code.trim().toUpperCase());io.to(code.trim().toUpperCase()).emit("room:updated",r);return {left:true,room:r};}));
- socket.on("room:get",(payload:unknown,cb?:unknown)=>ack(cb,()=>{const code=typeof payload==="object"&&payload!==null&&"code" in payload?(payload as {code?:unknown}).code:undefined;if(typeof code!=="string")throw new RoomError("INVALID_ROOM_CODE");return rooms.getForUser(code,userId);}));
- socket.on("disconnect",()=>{for(const {code,room} of rooms.leaveBySocket(socket.id))if(room)io.to(code).emit("room:updated",room);});
+import { DatabaseRoomRepository } from "./db/room-repository.js";
+
+if (env.NODE_ENV === "production" &&
+    (!env.DATABASE_URL || !env.SUPABASE_URL || !env.SUPABASE_PUBLISHABLE_KEY)) {
+  throw new Error("Production requires DATABASE_URL and Supabase authentication configuration");
+}
+
+const app = Fastify({
+  logger: {
+    level: env.NODE_ENV === "production" ? "info" : "debug",
+    redact: ["req.headers.authorization", "*.token", "*.access_token"],
+  },
 });
-app.get("/healthz",async()=>({status:"ok",service:"cards-arena-server"}));
-app.get("/readyz",async(_request,reply)=>{if(!env.SUPABASE_URL||!env.SUPABASE_PUBLISHABLE_KEY)return reply.code(503).send({status:"not_ready",reason:"AUTH_NOT_CONFIGURED"});return {status:"ready_for_auth",service:"cards-arena-server"};});
-const shutdown=async(signal:string)=>{app.log.info({signal},"Shutting down Cards Arena server");io.close();await app.close();process.exit(0);};
-process.once("SIGINT",()=>void shutdown("SIGINT"));process.once("SIGTERM",()=>void shutdown("SIGTERM"));
-try{await app.listen({host:env.HOST,port:env.PORT});}catch(error){app.log.error(error,"Failed to start Cards Arena server");process.exit(1);}
+const io = new Server(app.server, {
+  cors: { origin: env.webOrigins, methods: ["GET", "POST"] },
+  transports: ["websocket", "polling"],
+});
+const memoryRooms = new RoomManager();
+const pool = env.DATABASE_URL
+  ? new Pool({
+      connectionString: env.DATABASE_URL,
+      max: 10,
+      idleTimeoutMillis: 30_000,
+      connectionTimeoutMillis: 5_000,
+      ssl: { rejectUnauthorized: true },
+    })
+  : null;
+const rooms = pool ? new DatabaseRoomRepository(pool) : null;
+
+io.use(async (socket, next) => {
+  const authToken = socket.handshake.auth.accessToken;
+  const header = socket.handshake.headers.authorization;
+  const token = typeof authToken === "string"
+    ? authToken
+    : typeof header === "string" && header.startsWith("Bearer ")
+      ? header.slice(7)
+      : "";
+  try {
+    const user = await verifySupabaseAccessToken(token, {
+      url: env.SUPABASE_URL,
+      publishableKey: env.SUPABASE_PUBLISHABLE_KEY,
+    });
+    socket.data.userId = user.id;
+    next();
+  } catch (error) {
+    next(new Error(
+      error instanceof Error && error.message === "AUTH_SERVICE_UNAVAILABLE"
+        ? "AUTH_SERVICE_UNAVAILABLE"
+        : "UNAUTHENTICATED",
+    ));
+  }
+});
+
+type Result<T> = { ok: true; data: T } | { ok: false; error: string };
+
+async function ack<T>(callback: unknown, work: () => Promise<T>): Promise<void> {
+  try {
+    const data = await work();
+    if (typeof callback === "function") {
+      (callback as (result: Result<T>) => void)({ ok: true, data });
+    }
+  } catch (error) {
+    if (typeof callback === "function") {
+      const code = error instanceof RoomError
+        ? error.code
+        : error instanceof Error && /connect|timeout|terminat/i.test(error.message)
+          ? "DATABASE_UNAVAILABLE"
+          : "INTERNAL_ERROR";
+      (callback as (result: Result<T>) => void)({ ok: false, error: code });
+    }
+  }
+}
+
+function getPayloadString(payload: unknown, key: string): string {
+  if (typeof payload !== "object" || payload === null || !(key in payload)) {
+    throw new RoomError(key === "code" ? "INVALID_ROOM_CODE" : "INVALID_PAYLOAD");
+  }
+  const value = (payload as Record<string, unknown>)[key];
+  if (typeof value !== "string") {
+    throw new RoomError(key === "code" ? "INVALID_ROOM_CODE" : "INVALID_PAYLOAD");
+  }
+  return value;
+}
+
+io.on("connection", (socket) => {
+  const userId = socket.data.userId as string;
+
+  socket.on("room:create", (payload: unknown, callback?: unknown) => {
+    void ack(callback, async () => {
+      const maxPlayers = typeof payload === "object" && payload !== null && "maxPlayers" in payload
+        ? Number((payload as { maxPlayers: unknown }).maxPlayers)
+        : 6;
+      const room = rooms
+        ? await rooms.create(userId, maxPlayers)
+        : memoryRooms.create(userId, socket.id, maxPlayers);
+      await socket.join(room.code);
+      io.to(room.code).emit("room:updated", room);
+      return room;
+    });
+  });
+
+  socket.on("room:join", (payload: unknown, callback?: unknown) => {
+    void ack(callback, async () => {
+      const code = getPayloadString(payload, "code");
+      const room = rooms
+        ? await rooms.join(code, userId)
+        : memoryRooms.join(code, userId, socket.id);
+      await socket.join(room.code);
+      io.to(room.code).emit("room:updated", room);
+      return room;
+    });
+  });
+
+  socket.on("room:leave", (payload: unknown, callback?: unknown) => {
+    void ack(callback, async () => {
+      const code = getPayloadString(payload, "code");
+      const room = rooms
+        ? await rooms.leave(code, userId)
+        : memoryRooms.leave(code, userId);
+      await socket.leave(code.trim().toUpperCase());
+      io.to(code.trim().toUpperCase()).emit("room:updated", room);
+      return { left: true, room };
+    });
+  });
+
+  socket.on("room:get", (payload: unknown, callback?: unknown) => {
+    void ack(callback, async () => {
+      const code = getPayloadString(payload, "code");
+      const room = rooms
+        ? await rooms.getForUser(code, userId)
+        : memoryRooms.getForUser(code, userId);
+      await socket.join(room.code);
+      return room;
+    });
+  });
+
+  socket.on("disconnect", () => {
+    if (rooms) return;
+    for (const { code, room } of memoryRooms.leaveBySocket(socket.id)) {
+      if (room) io.to(code).emit("room:updated", room);
+    }
+  });
+});
+
+app.get("/healthz", async () => ({ status: "ok", service: "cards-arena-server" }));
+app.get("/readyz", async (_request, reply) => {
+  if (!env.SUPABASE_URL || !env.SUPABASE_PUBLISHABLE_KEY) {
+    return reply.code(503).send({ status: "not_ready", reason: "AUTH_NOT_CONFIGURED" });
+  }
+  if (!rooms || !pool) {
+    return reply.code(503).send({ status: "not_ready", reason: "DATABASE_NOT_CONFIGURED" });
+  }
+  try {
+    await pool.query("SELECT 1");
+    return { status: "ready", service: "cards-arena-server", database: "connected" };
+  } catch {
+    return reply.code(503).send({ status: "not_ready", reason: "DATABASE_UNAVAILABLE" });
+  }
+});
+
+const shutdown = async (signal: string) => {
+  app.log.info({ signal }, "Shutting down Cards Arena server");
+  io.close();
+  if (rooms) await rooms.close();
+  await app.close();
+  process.exit(0);
+};
+process.once("SIGINT", () => void shutdown("SIGINT"));
+process.once("SIGTERM", () => void shutdown("SIGTERM"));
+
+try {
+  await app.listen({ host: env.HOST, port: env.PORT });
+} catch (error) {
+  app.log.error(error, "Failed to start Cards Arena server");
+  process.exit(1);
+}
