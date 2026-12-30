@@ -1,4 +1,4 @@
-import { Card } from './deck';
+import { Card } from './deck.js';
 import { evaluate } from './hand-evaluator.js';
 
 /** Positive: a wins. Negative: b wins. 0: tie. Suits never count. */

@@ -1,6 +1,6 @@
-import { CONFIG } from '../config/game-config';
-import { compareHands } from './compare-hands';
-import { GameState, Player } from './game-state';
+import { CONFIG } from '../config/game-config.js';
+import { compareHands } from './compare-hands.js';
+import { GameState, Player } from './game-state.js';
 
 export type Action = 'fold' | 'call' | 'raise' | 'show';
 const active = (state: GameState) => state.players.filter(player => player.status === 'active');

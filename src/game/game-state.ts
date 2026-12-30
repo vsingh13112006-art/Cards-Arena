@@ -1,6 +1,6 @@
-import { CONFIG } from '../config/game-config';
-import { Card } from './deck';
-import { deal } from './deal';
+import { CONFIG } from '../config/game-config.js';
+import { Card } from './deck.js';
+import { deal } from './deal.js';
 
 export interface Player {
   id: number;
