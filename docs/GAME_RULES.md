@@ -1,34 +1,56 @@
 # Card Arena — Proposed Game Rules
 
-**Status: PROPOSED — NOT FINAL.** These values are current preferred defaults, not locked product rules. Keep them configurable until explicitly confirmed.
+**Status: PROPOSED — NOT FINAL.** Owner-selected values are provisional defaults. The implementation keeps them in a room-level rules snapshot so they can be changed before a round starts.
 
 ## Proposed betting defaults
 
-| Setting | Proposed value | Notes |
+| Setting | Proposed value | Implementation |
 |---|---:|---|
-| Initial blind stake | 10 chips | Opening stake for a player acting blind. |
-| Seen stake | 20 chips | Opening stake after a player has viewed their own cards. |
-| Show cost | Current applicable stake | Resolve from the acting player's blind/seen state and active room configuration. |
-| Sideshow tie | Requesting player loses | Applies only when a Sideshow is valid and the comparison is tied. |
-| Match ending | Host-controlled | Host may request termination; the server must safely settle or close an active round first. |
+| Initial blind stake | 10 chips | initialBlindStake: 10 |
+| Initial seen stake | 20 chips | initialSeenStake: 20; currently a 2× multiplier of the blind stake |
+| Show cost | Current applicable stake | Blind players pay the current blind stake; seen players pay the current seen multiplier |
+| Sideshow tie | Requesting player loses | Implemented when Sideshow is enabled by configuration |
+| Turn timeout | 30 seconds | Timeout transition folds/packs the current player |
+| Match ending | Host-controlled | Match lifecycle policy remains outside the round betting state machine |
+
+## Provisional development limits
+
+These are implementation placeholders, not owner-confirmed game rules:
+
+- Minimum raise increment: 10 chips.
+- Maximum blind stake: 400 chips.
+- Maximum raises per round: 8.
+- Sideshow cost: unset; Sideshow is therefore disabled by default until the room config supplies a cost.
+- Sideshow adjacent-seat requirement: currently false in the development default. Confirm exact eligibility before production.
+
+## State-machine behaviour currently implemented
+
+- A player starts blind. View changes that player to seen, increments the state version, and does not spend chips or pass the turn.
+- Chaal charges the player's applicable stake.
+- Raise sets a new blind-stake level and charges the raising player the corresponding blind/seen amount.
+- Pack folds the current player. If one active player remains, that player receives the pot.
+- Show is currently available when exactly two players remain active and the requester can pay the applicable stake. The engine compares active hands and settles the pot, splitting exact ties.
+- Sideshow is disabled unless a cost is configured. Once enabled, it compares the requester with the selected eligible target; on a tie, the requester loses.
+- Every action requires the expected state version and current player's identity. Stale and out-of-turn actions are rejected.
+- The timeout helper applies Pack; the realtime server still needs to schedule and enforce the actual deadline.
+- Betting transitions are pure in-memory functions. Persistence, transactionality, authentication, action idempotency across process restarts, and private player projections belong to the Multiplayer Backend milestone.
 
 ## Configuration contract
 
-- Keep these values in a validated, versioned room/game rules object. Do not scatter them across UI components or treat UI values as authoritative.
-- Persist an immutable snapshot of effective rules with each match/round so later configuration changes cannot rewrite an active match.
-- The authoritative server resolves applicable stakes and validates every betting action, balance, eligibility rule, and transition.
+- Keep rules in a validated, versioned room/game rules object; do not scatter them across UI components or trust client-supplied values.
+- Persist an immutable snapshot of effective rules with each match/round so later configuration changes cannot rewrite an active round.
+- The authoritative server resolves applicable stakes and validates every action, balance, eligibility rule, and transition.
 - Reject invalid, negative, non-finite, or unsafe-integer chip values. Never permit a negative balance.
 - Host edits may take effect only at a safe lifecycle boundary. Changes must not alter a round already in progress.
-- Treat these values as development/review defaults. Do not infer missing raise limits, Sideshow cost/eligibility, or other unspecified mechanics.
 
 ## Still to be confirmed
 
-- Minimum/maximum raise and whether raises are capped by count, stake, or both.
-- Whether blind and seen stakes are fixed amounts or a multiplier relationship.
-- Sideshow cost, eligibility, response window, and adjacent-player requirement.
-- Exact Show eligibility and applicable-stake calculation when players have different blind/seen states.
-- Host termination behaviour during an active round, including settlement and disconnect/host-transfer policy.
-- Whether a match also has a round or duration limit.
+- Whether seen stake remains a fixed 2× multiplier after raises.
+- Minimum/maximum raise, raise increment semantics, and maximum raise count.
+- Sideshow cost, eligibility, adjacent-seat requirement, and response timing.
+- Exact Show eligibility and whether a player must be seen before requesting it.
+- Host termination behaviour during an active round, including settlement and host transfer.
+- Whether a match has a fixed round limit, duration, or host-only end condition.
 
 ## Implementation boundary
 
