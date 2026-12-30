@@ -1,4 +1,5 @@
 import {
+  check,
   integer,
   pgEnum,
   pgTable,
@@ -8,6 +9,7 @@ import {
   uuid,
   varchar,
 } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
 
 export const roomStatus = pgEnum("room_status", [
   "lobby",
@@ -30,6 +32,11 @@ export const gameRooms = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
+  (table) => [
+    check("game_rooms_code_format_check", sql`${table.code} ~ '^[A-HJ-NP-Z2-9]{6}$'`),
+    check("game_rooms_capacity_check", sql`${table.maxPlayers} BETWEEN 2 AND 6`),
+    check("game_rooms_version_check", sql`${table.version} >= 1`),
+  ],
 );
 
 export const roomMembers = pgTable(
@@ -46,6 +53,7 @@ export const roomMembers = pgTable(
   (table) => [
     uniqueIndex("room_members_room_user_unique").on(table.roomCode, table.userId),
     uniqueIndex("room_members_room_seat_unique").on(table.roomCode, table.seat),
+    check("room_members_seat_check", sql`${table.seat} BETWEEN 0 AND 5`),
   ],
 );
 
