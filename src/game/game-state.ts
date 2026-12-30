@@ -16,6 +16,7 @@ export const createPlayers = (count: number): Player[] =>
 /** Players who cannot pay the boot sit out. */
 export function startRound(players: Player[], round = 1): GameState {
   const seated = players.filter(p => p.chips >= CONFIG.boot);
+  if (seated.length < 2) throw new Error('A round needs at least 2 players who can afford the boot');
   const hands = deal(seated.length);
   const next = players.map(p => {
     const i = seated.indexOf(p);
