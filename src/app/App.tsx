@@ -78,7 +78,7 @@ function readSession(): AuthSession | null {
 }
 
 async function authRequest(path: string, body: Record<string, string>): Promise<AuthSession> {
-  const response = await fetch(\`\${SUPABASE_URL}/auth/v1/\${path}\`, {
+  const response = await fetch(`${SUPABASE_URL}/auth/v1/${path}`, {
     method: 'POST',
     headers: {
       apikey: SUPABASE_KEY,
@@ -369,8 +369,8 @@ export function App() {
         <section className="lobby-card">
           <div className="room-heading"><div><p className="eyebrow">ROOM INVITE CODE</p><h2 className="room-code">{room.code}</h2><p className="muted tiny">Share this code with up to {room.maxPlayers - 1} friends.</p></div><button onClick={() => void navigator.clipboard.writeText(room.code).then(() => setNotice('Invite code copied.')).catch(() => setError('Clipboard access was blocked.'))}>Copy code</button></div>
           <div className="room-players">
-            {room.players.map((player) => <div className="room-player" key={player.userId}><span className="avatar">{player.seat + 1}</span><div><b>{player.userId === room.hostUserId ? 'Host' : \`Player \${player.seat + 1}\`}</b><small>Seat {player.seat + 1}{player.userId === session.user.id ? ' · You' : ''}</small></div></div>)}
-            {Array.from({ length: Math.max(0, room.maxPlayers - room.players.length) }, (_, index) => <div className="room-player" key={\`empty-\${index}\`}><span className="avatar">+</span><div><b>Waiting for player</b><small>Open seat</small></div></div>)}
+            {room.players.map((player) => <div className="room-player" key={player.userId}><span className="avatar">{player.seat + 1}</span><div><b>{player.userId === room.hostUserId ? 'Host' : `Player ${player.seat + 1}`}</b><small>Seat {player.seat + 1}{player.userId === session.user.id ? ' · You' : ''}</small></div></div>)}
+            {Array.from({ length: Math.max(0, room.maxPlayers - room.players.length) }, (_, index) => <div className="room-player" key={`empty-${index}`}><span className="avatar">+</span><div><b>Waiting for player</b><small>Open seat</small></div></div>)}
           </div>
           {isHost ? <button className="primary" disabled={busy || room.players.length < 2} onClick={() => void startGame()}>Start game</button> : <p className="muted">Waiting for the host to start the game…</p>}
           <button onClick={leaveRoom}>Leave room</button>
@@ -381,12 +381,12 @@ export function App() {
         <section className="game-shell">
           <div className="game-heading"><div><p className="eyebrow">ROOM {room.code}</p><h2>{game.phase === 'complete' ? 'Round complete' : 'Teen Patti table'}</h2></div><div className="pot-box"><small>Current pot</small><strong>{game.pot}</strong><small>Blind stake {game.currentBlindStake}</small></div></div>
           <div className="game-table">
-            <div className="table-center"><span>TABLE POT</span><strong>{game.pot}</strong><small>{game.phase === 'complete' ? 'HAND REVEALED' : \`TURN · SEAT \${game.turnPlayerId + 1}\`}</small></div>
+            <div className="table-center"><span>TABLE POT</span><strong>{game.pot}</strong><small>{game.phase === 'complete' ? 'HAND REVEALED' : `TURN · SEAT ${game.turnPlayerId + 1}`}</small></div>
             <div className="player-grid">
               {game.players.map((player) => {
                 const winner = game.result?.winners.includes(player.id) ?? false;
                 const activeTurn = game.phase === 'betting' && player.id === game.turnPlayerId;
-                return <article className={\`player-seat\${player.isYou ? ' self' : ''}\${activeTurn ? ' active-turn' : ''}\${player.status === 'folded' || player.status === 'eliminated' ? ' folded' : ''}\`} key={player.id}>
+                return <article className={`player-seat${player.isYou ? ' self' : ''}${activeTurn ? ' active-turn' : ''}${player.status === 'folded' || player.status === 'eliminated' ? ' folded' : ''}`} key={player.id}>
                   <div className="cards">{player.status !== 'eliminated' && [0, 1, 2].map((index) => <CardView key={index} card={player.cards?.[index]} />)}</div>
                   <b>{player.isYou ? 'You' : player.name}</b><span>{player.chips.toLocaleString()} chips</span>
                   <small>{winner ? 'Winner' : player.status === 'folded' ? 'Packed' : player.status === 'eliminated' ? 'Out' : activeTurn ? 'Playing now' : player.mode === 'seen' ? 'Seen' : 'Blind'}</small>
@@ -395,7 +395,7 @@ export function App() {
             </div>
           </div>
           <div className="action-panel">
-            <div><h3>{game.phase === 'complete' ? 'Hand settled' : myTurn ? 'Your turn' : 'Waiting for your turn'}</h3><p className="muted tiny">{game.phase === 'complete' ? \`Winner: \${game.result?.winners.map((id) => game.players.find((player) => player.id === id)?.name ?? \`Seat \${id + 1}\`).join(', ')} · \${game.result?.pot ?? 0} chips\` : myTurn ? 'Choose an action. The server validates every move.' : \`Seat \${game.turnPlayerId + 1} is playing.\`}</p></div>
+            <div><h3>{game.phase === 'complete' ? 'Hand settled' : myTurn ? 'Your turn' : 'Waiting for your turn'}</h3><p className="muted tiny">{game.phase === 'complete' ? `Winner: ${game.result?.winners.map((id) => game.players.find((player) => player.id === id)?.name ?? `Seat ${id + 1}`).join(', ')} · ${game.result?.pot ?? 0} chips` : myTurn ? 'Choose an action. The server validates every move.' : `Seat ${game.turnPlayerId + 1} is playing.`}</p></div>
             {game.phase === 'betting' && <div className="actions">
               {legal?.canView && <button disabled={busy} onClick={() => void sendAction({ type: 'view' })}>View cards</button>}
               {legal?.canPack && <button disabled={busy} onClick={() => void sendAction({ type: 'pack' })}>Pack</button>}
