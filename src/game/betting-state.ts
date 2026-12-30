@@ -1,4 +1,4 @@
-import { Card } from './deck';
+import { Card, cardKey } from './deck';
 import { compareHands } from './compare-hands';
 import { evaluate } from './hand-evaluator';
 
@@ -123,6 +123,7 @@ function assertBettingState(state: BettingState): void {
   if (!state || !Array.isArray(state.players) || state.players.length < 2 || state.players.length > 8) {
     throw new Error('Betting state must contain 2–8 players');
   }
+  if (state.phase !== 'betting' && state.phase !== 'complete') throw new Error('Invalid betting phase');
   validateBettingRules(state.rules);
   safeChipAmount(state.pot, 'Pot');
   if (!Number.isSafeInteger(state.currentBlindStake) || state.currentBlindStake < state.rules.initialBlindStake
@@ -132,11 +133,22 @@ function assertBettingState(state: BettingState): void {
     throw new Error('Invalid raise count');
   }
   const ids = new Set<number>();
+  const dealtCards = new Set<string>();
   for (const player of state.players) {
     if (!Number.isSafeInteger(player.id) || ids.has(player.id)) throw new Error('Player IDs must be unique safe integers');
     if (typeof player.name !== 'string' || !player.name.trim()) throw new Error('Player name is required');
     safeChipAmount(player.chips, 'Player chips');
+    if (!['blind', 'seen'].includes(player.mode)) throw new Error('Invalid betting mode');
+    if (!['active', 'folded', 'winner', 'eliminated'].includes(player.status)) throw new Error('Invalid player status');
     if (player.status === 'active' && player.cards.length !== 3) throw new Error('Active players must hold exactly 3 cards');
+    if (player.status === 'active') {
+      evaluate(player.cards);
+      for (const card of player.cards) {
+        const key = cardKey(card);
+        if (dealtCards.has(key)) throw new Error('Duplicate card across active players');
+        dealtCards.add(key);
+      }
+    }
     ids.add(player.id);
   }
   if (state.phase === 'betting') {
@@ -213,8 +225,10 @@ export function createBettingState(
     if (!Number.isSafeInteger(player.id) || ids.has(player.id)) throw new Error('Player IDs must be unique safe integers');
     ids.add(player.id);
     safeChipAmount(player.chips, 'Player chips');
-    if (player.cards.length !== 3) throw new Error('Every player must be dealt exactly 3 cards');
-    evaluate(player.cards);
+    if (!['blind', 'seen'].includes(player.mode)) throw new Error('Invalid betting mode');
+    if (!['active', 'folded', 'winner', 'eliminated'].includes(player.status)) throw new Error('Invalid player status');
+    if (player.status === 'active' && player.cards.length !== 3) throw new Error('Every active player must be dealt exactly 3 cards');
+    if (player.status === 'active') evaluate(player.cards);
     return { ...player, cards: [...player.cards], mode: player.mode ?? 'blind', status: player.status ?? 'active' };
   });
   if (normalized.filter(player => player.status === 'active').length < 2) {
@@ -248,7 +262,7 @@ export function legalBettingActions(state: BettingState): LegalBettingActions {
   const sideshowTargets = state.rules.sideshowCost === null || player.chips < state.rules.sideshowCost ? [] : active
     .filter(candidate => candidate.id !== player.id && (
       !state.rules.sideshowRequiresAdjacentSeat
-      || Math.abs(state.players.indexOf(candidate) - state.players.indexOf(player)) === 1
+      || (() => { const distance = Math.abs(state.players.indexOf(candidate) - state.players.indexOf(player)); return Math.min(distance, state.players.length - distance) === 1; })()
     ))
     .map(candidate => candidate.id);
   return {
