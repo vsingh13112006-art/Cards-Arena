@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createBettingState, PROPOSED_BETTING_RULES } from "../../src/game/betting-state.js";
+import { applyBettingAction, createBettingState, PROPOSED_BETTING_RULES, type BettingAction } from "../../src/game/betting-state.js";
 import { deal } from "../../src/game/deal.js";
 import { projectGameState } from "./game-session.js";
 
@@ -69,7 +69,7 @@ test("chip conservation holds through view, betting, raise, fold and settlement"
     status: "active" as const,
   })), 0, { ...PROPOSED_BETTING_RULES });
   const initialTotal = totalChips(state);
-  const apply = (playerId: number, action: Parameters<typeof import("../../src/game/betting-state.js").applyBettingAction>[2]) => {
+  const apply = (playerId: number, action: BettingAction) => {
     state = applyBettingAction(state, playerId, action, state.version);
     assert.equal(totalChips(state), initialTotal, "chips plus pot must remain constant");
   };
