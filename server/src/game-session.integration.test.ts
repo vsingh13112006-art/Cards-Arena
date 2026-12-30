@@ -1,0 +1,109 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import test from "node:test";
+import { Pool } from "pg";
+import { GameSessionError, GameSessionRepository } from "./game-session.js";
+
+const databaseUrl = process.env.CARDS_ARENA_TEST_DATABASE_URL;
+
+test("PostgreSQL game-session concurrency, idempotency, authorization and settlement", {
+  skip: !databaseUrl ? "Set CARDS_ARENA_TEST_DATABASE_URL to run PostgreSQL integration tests" : false,
+}, async (t) => {
+  if (!databaseUrl) return;
+  const admin = new Pool({ connectionString: databaseUrl, max: 2 });
+  const schema = \`cards_arena_test_\${randomUUID().replaceAll("-", "")}\`;
+  await admin.query(\`CREATE SCHEMA "\${schema}"\`);
+  const pool = new Pool({
+    connectionString: databaseUrl,
+    max: 8,
+    options: \`-c search_path=\${schema}\`,
+  });
+  t.after(async () => {
+    await pool.end();
+    await admin.query(\`DROP SCHEMA IF EXISTS "\${schema}" CASCADE\`);
+    await admin.end();
+  });
+
+  await pool.query(\`
+    CREATE TABLE game_rooms (
+      code varchar(6) PRIMARY KEY,
+      host_user_id text NOT NULL,
+      status text NOT NULL
+    );
+    CREATE TABLE room_members (
+      room_code varchar(6) NOT NULL REFERENCES game_rooms(code) ON DELETE CASCADE,
+      user_id text NOT NULL,
+      seat integer NOT NULL,
+      PRIMARY KEY (room_code, user_id),
+      UNIQUE (room_code, seat)
+    );
+    CREATE TABLE game_sessions (
+      room_code varchar(6) PRIMARY KEY REFERENCES game_rooms(code) ON DELETE CASCADE,
+      phase text NOT NULL,
+      version integer NOT NULL,
+      state jsonb NOT NULL
+    );
+    CREATE TABLE game_action_receipts (
+      room_code varchar(6) NOT NULL REFERENCES game_sessions(room_code) ON DELETE CASCADE,
+      user_id text NOT NULL,
+      idempotency_key varchar(128) NOT NULL,
+      action jsonb NOT NULL,
+      projection jsonb NOT NULL,
+      PRIMARY KEY (room_code, user_id, idempotency_key)
+    );
+  \`);
+
+  const repository = new GameSessionRepository(pool);
+  async function startRoom(code: string) {
+    await pool.query(
+      "INSERT INTO game_rooms (code, host_user_id, status) VALUES ($1, 'user-a', 'lobby')",
+      [code],
+    );
+    await pool.query(
+      "INSERT INTO room_members (room_code, user_id, seat) VALUES ($1, 'user-a', 0), ($1, 'user-b', 1)",
+      [code],
+    );
+    return repository.start(code, "user-a");
+  }
+
+  const duplicateStart = await startRoom("ABC234");
+  const duplicateKey = "same-action-key-0001";
+  const duplicateResults = await Promise.all([
+    repository.act("ABC234", "user-a", duplicateStart.version, duplicateKey, { type: "view" }),
+    repository.act("ABC234", "user-a", duplicateStart.version, duplicateKey, { type: "view" }),
+  ]);
+  assert.deepEqual(duplicateResults[0], duplicateResults[1]);
+  assert.equal(duplicateResults[0].version, 1);
+  assert.equal(duplicateResults[0].history.filter((entry) => entry.action === "view").length, 1);
+  await assert.rejects(
+    repository.act("ABC234", "user-a", 1, duplicateKey, { type: "pack" }),
+    (error: unknown) => error instanceof GameSessionError && error.code === "IDEMPOTENCY_KEY_REUSED",
+  );
+
+  await assert.rejects(
+    repository.get("ABC234", "outsider"),
+    (error: unknown) => error instanceof GameSessionError && error.code === "NOT_ROOM_MEMBER",
+  );
+
+  const concurrentStart = await startRoom("BCD345");
+  const concurrent = await Promise.allSettled([
+    repository.act("BCD345", "user-a", concurrentStart.version, "concurrent-action-0001", { type: "view" }),
+    repository.act("BCD345", "user-a", concurrentStart.version, "concurrent-action-0002", { type: "pack" }),
+  ]);
+  assert.equal(concurrent.filter((result) => result.status === "fulfilled").length, 1);
+  const rejected = concurrent.find((result) => result.status === "rejected");
+  assert.ok(rejected && rejected.status === "rejected");
+  assert.ok(rejected.reason instanceof GameSessionError);
+  assert.equal(rejected.reason.code, "STALE_GAME_VERSION");
+
+  const settlementStart = await startRoom("CDE456");
+  const initialChips = settlementStart.players.reduce((sum, player) => sum + player.chips, 0);
+  let view = await repository.act("CDE456", "user-a", settlementStart.version, "settlement-view-0001", { type: "view" });
+  view = await repository.act("CDE456", "user-a", view.version, "settlement-chaal-a001", { type: "chaal" });
+  view = await repository.act("CDE456", "user-b", view.version, "settlement-chaal-b001", { type: "chaal" });
+  view = await repository.act("CDE456", "user-a", view.version, "settlement-showdown-001", { type: "show" });
+  assert.equal(view.phase, "complete");
+  assert.equal(view.pot, 0);
+  assert.equal(view.players.reduce((sum, player) => sum + player.chips, 0), initialChips);
+  assert.ok(view.players.every((player) => player.cards !== null), "completed showdown reveals cards to seated players");
+});
