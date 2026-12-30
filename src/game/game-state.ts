@@ -27,7 +27,7 @@ export const createPlayers = (count: number): Player[] => {
   }
   return Array.from({ length: count }, (_, id) => ({
     id,
-    name: id ? `Player ${id + 1}` : 'You',
+    name: id ? `Bot ${id}` : 'You',
     chips: CONFIG.startingChips,
     cards: [],
     status: 'active' as const,
