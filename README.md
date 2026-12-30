@@ -27,3 +27,14 @@ Sideshow (eligibility, cost and tie handling are open decisions), blind/seen pla
 2. Send each client a filtered view; add Socket.IO, state versions and idempotency keys.
 3. Add Supabase Auth and Postgres (Drizzle) with an append-only chip ledger.
 4. Add rooms, social features and history.
+
+
+## Frontend environment
+
+Set these Vite variables before running the browser client:
+
+- `VITE_SUPABASE_URL`: Supabase project URL.
+- `VITE_SUPABASE_PUBLISHABLE_KEY`: Supabase publishable/anon key (never a service-role key).
+- `VITE_GAME_SERVER_URL`: public URL of the deployed Cards Arena Socket.IO server.
+
+The frontend uses Supabase email/password authentication and sends the access token to the authoritative game server. Socket.IO's browser client is loaded from the official 4.8.1 CDN build. Room membership and game actions are server-validated; the browser never creates cards or calculates settlements.
