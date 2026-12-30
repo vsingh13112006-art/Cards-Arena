@@ -104,6 +104,7 @@ export function validateBettingRules(rules: BettingRules): void {
   if (!Number.isSafeInteger(rules.maxRaises) || rules.maxRaises < 0) {
     throw new Error('Maximum raises must be a non-negative safe integer');
   }
+  if (typeof rules.sideshowRequiresAdjacentSeat !== 'boolean') throw new Error('Sideshow adjacency setting must be boolean');
   if (rules.showCost !== 'current-applicable-stake') throw new Error('Unsupported Show cost rule');
   if (rules.sideshowCost !== null) safeChipAmount(rules.sideshowCost, 'Sideshow cost');
   if (!Number.isSafeInteger(rules.turnTimeoutSeconds) || rules.turnTimeoutSeconds < 1) {
@@ -135,6 +136,7 @@ function assertBettingState(state: BettingState): void {
   const ids = new Set<number>();
   const dealtCards = new Set<string>();
   for (const player of state.players) {
+    if (!player || typeof player !== 'object') throw new Error('Invalid player entry');
     if (!Number.isSafeInteger(player.id) || ids.has(player.id)) throw new Error('Player IDs must be unique safe integers');
     if (typeof player.name !== 'string' || !player.name.trim()) throw new Error('Player name is required');
     safeChipAmount(player.chips, 'Player chips');
@@ -222,11 +224,13 @@ export function createBettingState(
   }
   const ids = new Set<number>();
   const normalized = players.map(player => {
+    if (!player || typeof player !== 'object') throw new Error('Invalid player entry');
     if (!Number.isSafeInteger(player.id) || ids.has(player.id)) throw new Error('Player IDs must be unique safe integers');
     ids.add(player.id);
     safeChipAmount(player.chips, 'Player chips');
     if (!['blind', 'seen'].includes(player.mode)) throw new Error('Invalid betting mode');
     if (!['active', 'folded', 'winner', 'eliminated'].includes(player.status)) throw new Error('Invalid player status');
+    if (!Array.isArray(player.cards)) throw new Error('Player cards must be an array');
     if (player.status === 'active' && player.cards.length !== 3) throw new Error('Every active player must be dealt exactly 3 cards');
     if (player.status === 'active') evaluate(player.cards);
     return { ...player, cards: [...player.cards], mode: player.mode ?? 'blind', status: player.status ?? 'active' };
