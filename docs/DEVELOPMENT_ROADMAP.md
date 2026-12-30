@@ -9,6 +9,25 @@
 - Do not claim a feature is complete until it is implemented and tested.
 - No production deployment or merge to `main` without owner approval.
 
+## Proposed configurable betting defaults (not final)
+
+The following values are the current product proposal supplied by the owner. They must remain configurable in the game rules/configuration layer and must not be treated as permanently finalized until the owner confirms them.
+
+| Setting | Proposed default | Status |
+|---|---:|---|
+| Initial blind stake | 10 chips | Proposed |
+| Seen stake | 20 chips | Proposed |
+| Show cost | Current applicable stake | Proposed |
+| Sideshow tie | Requesting player loses | Proposed |
+| Match ending | Host-controlled | Proposed |
+
+Implementation notes:
+- Store these values in a validated room/game rules configuration, not scattered UI constants.
+- Persist the effective rules with each match so a match remains consistent if defaults change later.
+- Validate stakes and Show/Sideshow eligibility on the authoritative server.
+- Host-controlled ending means the host can end the session; it does not bypass safe round settlement or chip accounting.
+- Keep these defaults editable until explicit final confirmation.
+
 ## Phases
 
 ### 0. Repository and delivery foundation
