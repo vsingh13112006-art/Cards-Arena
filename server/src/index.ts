@@ -1,6 +1,7 @@
 import Fastify from "fastify";
 import { Server } from "socket.io";
 import { env } from "./env.js";
+import { verifySupabaseAccessToken } from "./auth.js";
 
 const app = Fastify({
   logger: {
@@ -9,9 +10,7 @@ const app = Fastify({
   },
 });
 
-const httpServer = app.server;
-
-const io = new Server(httpServer, {
+const io = new Server(app.server, {
   cors: {
     origin: env.webOrigins,
     methods: ["GET", "POST"],
@@ -19,10 +18,32 @@ const io = new Server(httpServer, {
   transports: ["websocket", "polling"],
 });
 
-// Fail closed until the Supabase JWT verifier is wired in. Do not accept
-// unauthenticated game sockets while the authentication adapter is absent.
-io.use((_socket, next) => {
-  next(new Error("AUTH_NOT_CONFIGURED"));
+// Authenticate every socket before it can join a room or send game actions.
+// Supabase validates the token; the client never supplies a trusted user ID.
+io.use(async (socket, next) => {
+  const authToken = socket.handshake.auth.accessToken;
+  const authorization = socket.handshake.headers.authorization;
+  const bearerToken =
+    typeof authorization === "string" && authorization.startsWith("Bearer ")
+      ? authorization.slice(7)
+      : undefined;
+  const accessToken =
+    typeof authToken === "string" ? authToken : bearerToken;
+
+  try {
+    const user = await verifySupabaseAccessToken(accessToken ?? "", {
+      url: env.SUPABASE_URL,
+      publishableKey: env.SUPABASE_PUBLISHABLE_KEY,
+    });
+    socket.data.userId = user.id;
+    next();
+  } catch (error) {
+    const code =
+      error instanceof Error && error.message === "AUTH_SERVICE_UNAVAILABLE"
+        ? "AUTH_SERVICE_UNAVAILABLE"
+        : "UNAUTHENTICATED";
+    next(new Error(code));
+  }
 });
 
 app.get("/healthz", async () => ({
@@ -31,11 +52,17 @@ app.get("/healthz", async () => ({
 }));
 
 app.get("/readyz", async (_request, reply) => {
-  // Database and auth readiness checks will be added with their adapters.
-  return reply.code(503).send({
-    status: "not_ready",
-    reason: "AUTH_AND_DATABASE_ADAPTERS_NOT_CONFIGURED",
-  });
+  const authConfigured = Boolean(
+    env.SUPABASE_URL && env.SUPABASE_PUBLISHABLE_KEY,
+  );
+  if (!authConfigured) {
+    return reply.code(503).send({
+      status: "not_ready",
+      reason: "AUTH_NOT_CONFIGURED",
+    });
+  }
+
+  return { status: "ready_for_auth", service: "cards-arena-server" };
 });
 
 const shutdown = async (signal: string) => {

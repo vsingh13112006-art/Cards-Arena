@@ -5,6 +5,15 @@ const envSchema = z.object({
   HOST: z.string().default("0.0.0.0"),
   PORT: z.coerce.number().int().min(1).max(65535).default(4000),
   WEB_ORIGINS: z.string().default("http://localhost:5173"),
+  SUPABASE_URL: z.string().url().optional(),
+  SUPABASE_PUBLISHABLE_KEY: z.string().min(1).optional(),
+}).superRefine((value, context) => {
+  if (Boolean(value.SUPABASE_URL) !== Boolean(value.SUPABASE_PUBLISHABLE_KEY)) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: "SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY must be configured together",
+    });
+  }
 });
 
 const parsed = envSchema.safeParse(process.env);
