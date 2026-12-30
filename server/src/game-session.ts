@@ -117,13 +117,23 @@ export class GameSessionRepository {
   }
 
   async get(roomCode: string, userId: string): Promise<PlayerGameView> {
-    const members = await this.members(this.pool, roomCode);
-    if (!members.some((member) => member.user_id === userId)) throw new GameSessionError("NOT_ROOM_MEMBER");
-    const result = await this.pool.query<SessionRow>(
-      "SELECT room_code, state, version FROM game_sessions WHERE room_code = $1", [roomCode],
-    );
-    if (!result.rows[0]) throw new GameSessionError("GAME_NOT_STARTED");
-    return projectGameState(roomCode, result.rows[0].state, userId, members);
+    return this.transaction(async (client) => {
+      // Room membership changes lock the parent room row. A shared lock keeps
+      // authorization and the private projection in one consistent snapshot.
+      const room = await client.query<{ code: string }>(
+        "SELECT code FROM game_rooms WHERE code = $1 FOR SHARE", [roomCode],
+      );
+      if (!room.rows[0]) throw new GameSessionError("ROOM_NOT_FOUND");
+      const members = await this.members(client, roomCode);
+      if (!members.some((member) => member.user_id === userId)) {
+        throw new GameSessionError("NOT_ROOM_MEMBER");
+      }
+      const result = await client.query<SessionRow>(
+        "SELECT room_code, state, version FROM game_sessions WHERE room_code = $1", [roomCode],
+      );
+      if (!result.rows[0]) throw new GameSessionError("GAME_NOT_STARTED");
+      return projectGameState(roomCode, result.rows[0].state, userId, members);
+    });
   }
 
   async act(roomCode: string, userId: string, expectedVersion: number, idempotencyKey: string, rawAction: unknown): Promise<PlayerGameView> {
@@ -136,6 +146,14 @@ export class GameSessionRepository {
     const action = parsed.data as BettingAction;
 
     return this.transaction(async (client) => {
+      // Use the same parent-first lock order as room start/leave. This makes
+      // membership authorization and the game mutation mutually exclusive
+      // with room lifecycle changes.
+      const room = await client.query<{ status: string }>(
+        "SELECT status FROM game_rooms WHERE code = $1 FOR UPDATE", [roomCode],
+      );
+      if (!room.rows[0]) throw new GameSessionError("ROOM_NOT_FOUND");
+      if (room.rows[0].status !== "in_progress") throw new GameSessionError("GAME_NOT_STARTED");
       const members = await this.members(client, roomCode);
       const member = members.find((candidate) => candidate.user_id === userId);
       if (!member) throw new GameSessionError("NOT_ROOM_MEMBER");
