@@ -25,9 +25,13 @@ function players(count = 3): BettingPlayer[] {
     id: index + 1,
     name: `Player ${index + 1}`,
     chips: 1_000,
-    cards: index === 0 ? high : low,
-    mode: 'blind',
-    status: 'active',
+    cards: index === 0 ? high : index === 1 ? low : [
+      { rank: 3, suit: '♣' },
+      { rank: 6, suit: '♦' },
+      { rank: 10, suit: '♠' },
+    ],
+    mode: 'blind' as const,
+    status: 'active' as const,
   }));
 }
 
