@@ -237,7 +237,7 @@ export function createBettingState(
   if (!normalized.some(player => player.id === firstTurnPlayerId && player.status === 'active')) {
     throw new Error('First turn must belong to an active player');
   }
-  return {
+  const state: BettingState = {
     phase: 'betting',
     players: normalized,
     pot: initialPot,
@@ -249,6 +249,8 @@ export function createBettingState(
     result: null,
     history: [],
   };
+  assertBettingState(state);
+  return state;
 }
 
 export function legalBettingActions(state: BettingState): LegalBettingActions {
