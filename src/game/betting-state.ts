@@ -142,6 +142,7 @@ function assertBettingState(state: BettingState): void {
     safeChipAmount(player.chips, 'Player chips');
     if (!['blind', 'seen'].includes(player.mode)) throw new Error('Invalid betting mode');
     if (!['active', 'folded', 'winner', 'eliminated'].includes(player.status)) throw new Error('Invalid player status');
+    if (!Array.isArray(player.cards)) throw new Error('Player cards must be an array');
     if (player.status === 'active' && player.cards.length !== 3) throw new Error('Active players must hold exactly 3 cards');
     if (player.status === 'active') {
       evaluate(player.cards);
