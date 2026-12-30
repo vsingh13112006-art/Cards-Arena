@@ -54,12 +54,13 @@ function totalChips(state: ReturnType<typeof createBettingState>): number {
   return state.players.reduce((total, player) => total + player.chips, state.pot);
 }
 
-test("chip conservation holds through view, betting, raise, fold and settlement", async () => {
+test("chip conservation holds through view, betting, raise, fold and settlement", () => {
   const members = [
     { user_id: "user-a", seat: 0 },
     { user_id: "user-b", seat: 1 },
+    { user_id: "user-c", seat: 2 },
   ];
-  const hands = deal(2);
+  const hands = deal(3);
   let state = createBettingState(members.map((member, index) => ({
     id: member.seat,
     name: \`Player \${member.seat + 1}\`,
@@ -77,7 +78,10 @@ test("chip conservation holds through view, betting, raise, fold and settlement"
   apply(0, { type: "view" });
   apply(0, { type: "chaal" });
   apply(1, { type: "chaal" });
-  apply(0, { type: "show" });
+  apply(2, { type: "chaal" });
+  apply(0, { type: "raise", toBlindStake: 30 });
+  apply(1, { type: "pack" });
+  apply(2, { type: "pack" });
   assert.equal(state.phase, "complete");
   assert.equal(state.pot, 0);
   assert.equal(totalChips(state), initialTotal);
