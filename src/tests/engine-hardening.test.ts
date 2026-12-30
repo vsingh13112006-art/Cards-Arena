@@ -86,6 +86,17 @@ describe('action and chip invariants', () => {
     expect(state).toEqual(before);
   });
 
+  it('conserves chips through a call and showdown', () => {
+    const state = startRound(createPlayers(2));
+    const totalBefore = state.players.reduce((sum, player) => sum + player.chips, 0) + state.pot;
+    const afterCall = applyAction(state, state.turn, 'call');
+    const afterShow = applyAction(afterCall, afterCall.turn, 'show');
+    const totalAfter = afterShow.players.reduce((sum, player) => sum + player.chips, 0) + afterShow.pot;
+    expect(afterShow.pot).toBe(0);
+    expect(totalAfter).toBe(totalBefore);
+    expect(afterShow.players.every(player => player.chips >= 0)).toBe(true);
+  });
+
   it('does not offer actions after settlement', () => {
     const state = startRound(createPlayers(2));
     const settled = applyAction(state, state.turn, 'show');
