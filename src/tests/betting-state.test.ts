@@ -94,6 +94,8 @@ describe('configurable betting state machine', () => {
     const settled = applyBettingAction(state, 1, { type: 'show' }, 0);
     const totalAfter = settled.players.reduce((sum, player) => sum + player.chips, 0) + settled.pot;
     expect(settled.phase).toBe('complete');
+    expect(settled.version).toBe(1);
+    expect(settled.players[1].status).toBe('eliminated');
     expect(settled.result?.winners).toEqual([1]);
     expect(settled.result?.reason).toBe('showdown');
     expect(totalAfter).toBe(totalBefore);
@@ -125,6 +127,12 @@ describe('configurable betting state machine', () => {
     expect(next.players[0].status).toBe('folded');
     expect(next.turnPlayerId).toBe(2);
     expect(next.history[0].action).toBe('pack');
+  });
+
+  it('rejects duplicate private cards across active players', () => {
+    const duplicated = players(2);
+    duplicated[1].cards = [...duplicated[0].cards];
+    expect(() => createBettingState(duplicated, 1)).toThrow(/Duplicate card/);
   });
 
   it('rejects invalid betting configuration', () => {
