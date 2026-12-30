@@ -153,7 +153,6 @@ export class GameSessionRepository {
         "SELECT status FROM game_rooms WHERE code = $1 FOR UPDATE", [roomCode],
       );
       if (!room.rows[0]) throw new GameSessionError("ROOM_NOT_FOUND");
-      if (room.rows[0].status !== "in_progress") throw new GameSessionError("GAME_NOT_STARTED");
       const members = await this.members(client, roomCode);
       const member = members.find((candidate) => candidate.user_id === userId);
       if (!member) throw new GameSessionError("NOT_ROOM_MEMBER");
@@ -167,6 +166,9 @@ export class GameSessionRepository {
         }
         return existing.rows[0].projection;
       }
+
+      // Allow a retry of the final committed action after the room is marked finished.
+      if (room.rows[0].status !== "in_progress") throw new GameSessionError("GAME_NOT_STARTED");
 
       const locked = await client.query<SessionRow>(
         "SELECT room_code, state, version FROM game_sessions WHERE room_code = $1 FOR UPDATE", [roomCode],
