@@ -177,7 +177,7 @@ function finish(state: BettingState, winners: number[], reason: BettingResult['r
   const remainder = state.pot % winners.length;
   const players = state.players.map(player => {
     const index = winners.indexOf(player.id);
-    if (index < 0) return player;
+    if (index < 0) return player.status === 'active' ? { ...player, status: 'eliminated' as const } : player;
     const payout = share + (index < remainder ? 1 : 0);
     const chips = player.chips + payout;
     safeChipAmount(chips, 'Winner balance');
@@ -297,6 +297,9 @@ export function applyBettingAction(
   if (playerId !== state.turnPlayerId) throw new Error('Action is out of turn');
   const player = state.players.find(candidate => candidate.id === playerId)!;
   const legal = legalBettingActions(state);
+  if (!action || typeof action !== 'object' || !['view', 'pack', 'chaal', 'raise', 'show', 'sideshow'].includes(action.type)) {
+    throw new Error('Invalid betting action');
+  }
   if (action.type === 'view') {
     if (!legal.canView) throw new Error('Cards have already been viewed');
     const next = {
@@ -355,7 +358,7 @@ export function applyBettingAction(
     const best = contenders.reduce((winner, candidate) =>
       compareHands(candidate.cards, winner.cards) > 0 ? candidate : winner);
     const winners = contenders.filter(candidate => compareHands(candidate.cards, best.cards) === 0).map(candidate => candidate.id);
-    const next = { ...paid, history: [...state.history, { version: state.version + 1, playerId, action: 'show', paid: cost }] };
+    const next = { ...paid, version: state.version + 1, history: [...state.history, { version: state.version + 1, playerId, action: 'show', paid: cost }] };
     return finish(next, winners, 'showdown');
   }
 
