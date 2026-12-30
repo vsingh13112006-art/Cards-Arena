@@ -1,7 +1,9 @@
 import {
   check,
   integer,
+  jsonb,
   pgEnum,
+  primaryKey,
   pgTable,
   smallint,
   timestamp,
@@ -56,6 +58,44 @@ export const roomMembers = pgTable(
     check("room_members_seat_check", sql`${table.seat} BETWEEN 0 AND 5`),
   ],
 );
+
+
+export const gameSessions = pgTable(
+  "game_sessions",
+  {
+    roomCode: varchar("room_code", { length: 6 }).primaryKey()
+      .references(() => gameRooms.code, { onDelete: "cascade" }),
+    phase: varchar("phase", { length: 16 }).notNull(),
+    version: integer("version").notNull().default(0),
+    state: jsonb("state").$type<Record<string, unknown>>().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    check("game_sessions_phase_check", sql`${table.phase} IN ('betting', 'complete')`),
+    check("game_sessions_version_check", sql`${table.version} >= 0`),
+  ],
+);
+
+export const gameActionReceipts = pgTable(
+  "game_action_receipts",
+  {
+    roomCode: varchar("room_code", { length: 6 }).notNull()
+      .references(() => gameSessions.roomCode, { onDelete: "cascade" }),
+    userId: uuid("user_id").notNull(),
+    idempotencyKey: varchar("idempotency_key", { length: 128 }).notNull(),
+    action: jsonb("action").$type<Record<string, unknown>>().notNull(),
+    projection: jsonb("projection").$type<Record<string, unknown>>().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.roomCode, table.userId, table.idempotencyKey] }),
+    check("game_action_receipts_key_check", sql`length(${table.idempotencyKey}) BETWEEN 16 AND 128`),
+  ],
+);
+
+export type GameSessionRow = typeof gameSessions.$inferSelect;
+export type GameActionReceiptRow = typeof gameActionReceipts.$inferSelect;
 
 export type GameRoomRow = typeof gameRooms.$inferSelect;
 export type NewGameRoomRow = typeof gameRooms.$inferInsert;

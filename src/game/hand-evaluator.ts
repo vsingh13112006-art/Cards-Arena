@@ -1,4 +1,4 @@
-import { assertCard, Card, cardKey } from './deck';
+import { assertCard, Card, cardKey } from './deck.js';
 
 const NAMES = ['High Card', 'Pair', 'Flush', 'Sequence', 'Pure Sequence', 'Trail'] as const;
 export interface HandValue { category: number; name: string; vector: number[] }

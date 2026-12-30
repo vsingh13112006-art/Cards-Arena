@@ -1,4 +1,4 @@
-import { Card, cardKey, createDeck, isCard, shuffle } from './deck';
+import { Card, cardKey, createDeck, isCard, shuffle } from './deck.js';
 
 export function deal(players: number, deck: Card[] = shuffle(createDeck())): Card[][] {
   if (!Number.isInteger(players) || players < 2 || players > 8) {

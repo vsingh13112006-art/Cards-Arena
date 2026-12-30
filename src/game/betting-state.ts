@@ -1,6 +1,6 @@
-import { Card, cardKey } from './deck';
-import { compareHands } from './compare-hands';
-import { evaluate } from './hand-evaluator';
+import { Card, cardKey } from './deck.js';
+import { compareHands } from './compare-hands.js';
+import { evaluate } from './hand-evaluator.js';
 
 export type BettingMode = 'blind' | 'seen';
 export type BettingPlayerStatus = 'active' | 'folded' | 'winner' | 'eliminated';

@@ -34,3 +34,15 @@ When `DATABASE_URL` is configured, room operations use PostgreSQL. Create/join/l
 Without `DATABASE_URL`, the in-memory manager remains available for local development only. It loses state on restart and is not multi-instance safe. Production startup requires both database and Supabase configuration, and readiness checks the database.
 
 Disconnects do not automatically delete persisted membership. A reconnecting member can restore their Socket.IO room subscription with `room:get`. Explicit `room:leave` removes persistent membership.
+
+
+## Authoritative game events
+
+- `game:start` — `{ code }`; host-only, starts a server-shuffled three-card round for all seated members.
+- `game:get` — `{ code }`; returns a membership-checked, player-specific snapshot.
+- `game:action` — `{ code, expectedVersion, idempotencyKey, action }`; the server validates the authenticated player's seat, state version, action schema, turn, balance and game rules.
+- `game:updated` — emitted privately to each authenticated user channel with that user's filtered projection.
+
+The server stores the complete private game state in PostgreSQL. A player's cards are returned only to that player until the round is complete; after settlement, hands are revealed to seated players. Clients must never submit card values, balances, winners, pot totals or turn ownership. Action receipts make retries idempotent, and the session row lock serializes concurrent actions.
+
+The current round starts with 5,000 virtual chips per player. Betting defaults remain provisional as documented in `../docs/GAME_RULES.md`; no boot/ante is charged because that rule has not been confirmed. Server-enforced turn deadlines and host-controlled match termination remain follow-up work.

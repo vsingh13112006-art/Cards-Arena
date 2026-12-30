@@ -13,6 +13,7 @@ type RoomRow = {
   host_user_id: string;
   created_at: Date;
   max_players: number;
+  status: string;
 };
 
 type MemberRow = {
@@ -36,7 +37,7 @@ export class DatabaseRoomRepository {
           const inserted = await client.query<RoomRow>(
             `INSERT INTO game_rooms (code, host_user_id, max_players)
              VALUES ($1, $2, $3)
-             RETURNING code, host_user_id, created_at, max_players`,
+             RETURNING code, host_user_id, created_at, max_players, status`,
             [code, userId, maxPlayers],
           );
           await client.query(
@@ -57,6 +58,7 @@ export class DatabaseRoomRepository {
     const code = this.normalizeCode(input);
     return this.transaction(async (client) => {
       const room = await this.lockRoom(client, code);
+      if (room.status !== "lobby") throw new RoomError("ROOM_NOT_JOINABLE");
       const members = await this.readMembers(client, code);
       if (members.some((member) => member.user_id === userId)) {
         throw new RoomError("ALREADY_IN_ROOM");
@@ -82,6 +84,7 @@ export class DatabaseRoomRepository {
     const code = this.normalizeCode(input);
     return this.transaction(async (client) => {
       const room = await this.lockRoom(client, code);
+      if (room.status === "in_progress") throw new RoomError("GAME_IN_PROGRESS");
       const members = await this.readMembers(client, code);
       if (!members.some((member) => member.user_id === userId)) {
         throw new RoomError("NOT_ROOM_MEMBER");
@@ -109,7 +112,7 @@ export class DatabaseRoomRepository {
   async getForUser(input: string, userId: string): Promise<PublicRoom> {
     const code = this.normalizeCode(input);
     const roomResult = await this.pool.query<RoomRow>(
-      "SELECT code, host_user_id, created_at, max_players FROM game_rooms WHERE code = $1",
+      "SELECT code, host_user_id, created_at, max_players, status FROM game_rooms WHERE code = $1",
       [code],
     );
     const room = roomResult.rows[0];
@@ -131,7 +134,7 @@ export class DatabaseRoomRepository {
 
   private async lockRoom(client: PoolClient, code: string): Promise<RoomRow> {
     const result = await client.query<RoomRow>(
-      "SELECT code, host_user_id, created_at, max_players FROM game_rooms WHERE code = $1 FOR UPDATE",
+      "SELECT code, host_user_id, created_at, max_players, status FROM game_rooms WHERE code = $1 FOR UPDATE",
       [code],
     );
     if (!result.rows[0]) throw new RoomError("ROOM_NOT_FOUND");

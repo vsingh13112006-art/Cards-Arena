@@ -1,5 +1,5 @@
 import { Card } from './deck';
-import { evaluate } from './hand-evaluator';
+import { evaluate } from './hand-evaluator.js';
 
 /** Positive: a wins. Negative: b wins. 0: tie. Suits never count. */
 export function compareHands(a: Card[], b: Card[]): number {

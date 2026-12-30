@@ -5,6 +5,7 @@ import { env } from "./env.js";
 import { verifySupabaseAccessToken } from "./auth.js";
 import { RoomError, RoomManager } from "./room-manager.js";
 import { DatabaseRoomRepository } from "./db/room-repository.js";
+import { GameSessionError, GameSessionRepository } from "./game-session.js";
 
 if (env.NODE_ENV === "production" &&
     (!env.DATABASE_URL || !env.SUPABASE_URL || !env.SUPABASE_PUBLISHABLE_KEY)) {
@@ -32,6 +33,7 @@ const pool = env.DATABASE_URL
     })
   : null;
 const rooms = pool ? new DatabaseRoomRepository(pool) : null;
+const games = pool ? new GameSessionRepository(pool) : null;
 
 io.use(async (socket, next) => {
   const authToken = socket.handshake.auth.accessToken;
@@ -67,7 +69,7 @@ async function ack<T>(callback: unknown, work: () => Promise<T>): Promise<void> 
     }
   } catch (error) {
     if (typeof callback === "function") {
-      const code = error instanceof RoomError
+      const code = error instanceof RoomError || error instanceof GameSessionError
         ? error.code
         : error instanceof Error && /connect|timeout|terminat/i.test(error.message)
           ? "DATABASE_UNAVAILABLE"
@@ -90,6 +92,7 @@ function getPayloadString(payload: unknown, key: string): string {
 
 io.on("connection", (socket) => {
   const userId = socket.data.userId as string;
+  void socket.join(`user:${userId}`);
 
   socket.on("room:create", (payload: unknown, callback?: unknown) => {
     void ack(callback, async () => {
@@ -137,6 +140,46 @@ io.on("connection", (socket) => {
         : memoryRooms.getForUser(code, userId);
       await socket.join(room.code);
       return room;
+    });
+  });
+
+
+  async function broadcastGame(roomCode: string): Promise<void> {
+    if (!games || !rooms) return;
+    const room = await rooms.getForUser(roomCode, userId);
+    for (const member of room.players) {
+      const view = await games.get(roomCode, member.userId);
+      io.to(`user:${member.userId}`).emit("game:updated", view);
+    }
+  }
+
+  socket.on("game:start", (payload: unknown, callback?: unknown) => {
+    void ack(callback, async () => {
+      if (!games) throw new GameSessionError("GAME_SERVICE_UNAVAILABLE");
+      const code = getPayloadString(payload, "code").trim().toUpperCase();
+      const view = await games.start(code, userId);
+      await broadcastGame(code);
+      return view;
+    });
+  });
+
+  socket.on("game:get", (payload: unknown, callback?: unknown) => {
+    void ack(callback, async () => {
+      if (!games) throw new GameSessionError("GAME_SERVICE_UNAVAILABLE");
+      const code = getPayloadString(payload, "code").trim().toUpperCase();
+      return games.get(code, userId);
+    });
+  });
+
+  socket.on("game:action", (payload: unknown, callback?: unknown) => {
+    void ack(callback, async () => {
+      if (!games) throw new GameSessionError("GAME_SERVICE_UNAVAILABLE");
+      if (!payload || typeof payload !== "object") throw new GameSessionError("INVALID_ACTION");
+      const input = payload as Record<string, unknown>;
+      const code = getPayloadString(payload, "code").trim().toUpperCase();
+      const view = await games.act(code, userId, input.expectedVersion as number, input.idempotencyKey as string, input.action);
+      await broadcastGame(code);
+      return view;
     });
   });
 
