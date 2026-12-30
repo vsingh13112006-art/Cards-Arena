@@ -11,6 +11,12 @@ on:
       - main
       - develop
 
+# Keep only one CI run active per branch/workflow. Newer commits supersede
+# older queued or running checks for the same branch.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
