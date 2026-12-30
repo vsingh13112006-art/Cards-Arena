@@ -104,7 +104,11 @@ test("PostgreSQL game-session concurrency, idempotency, authorization and settle
   let view = await repository.act("CDE456", "user-a", settlementStart.version, "settlement-view-0001", { type: "view" });
   view = await repository.act("CDE456", "user-a", view.version, "settlement-chaal-a001", { type: "chaal" });
   view = await repository.act("CDE456", "user-b", view.version, "settlement-chaal-b001", { type: "chaal" });
-  view = await repository.act("CDE456", "user-a", view.version, "settlement-showdown-001", { type: "show" });
+  const showVersion = view.version;
+  const showKey = "settlement-showdown-001";
+  view = await repository.act("CDE456", "user-a", showVersion, showKey, { type: "show" });
+  const replayedShow = await repository.act("CDE456", "user-a", showVersion, showKey, { type: "show" });
+  assert.deepEqual(replayedShow, view, "retry after settlement must replay the committed result");
   assert.equal(view.phase, "complete");
   assert.equal(view.pot, 0);
   assert.equal(view.players.reduce((sum, player) => sum + player.chips, 0), initialChips);
