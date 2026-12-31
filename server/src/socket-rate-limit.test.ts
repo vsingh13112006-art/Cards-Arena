@@ -38,7 +38,7 @@ test("shares limits across sockets belonging to the same user", () => {
   const limiter = new SlidingWindowRateLimiter(() => 1_000);
   const firstSocket = createSocketRateLimitMiddleware("user-a", limiter);
   const secondSocket = createSocketRateLimitMiddleware("user-a", limiter);
-  firstSocket(["room:create"], () => undefined);
+  for (let index = 0; index < 5; index += 1) firstSocket(["room:create"], () => undefined);
   let acknowledgement: unknown;
   secondSocket(["room:create", (result: unknown) => { acknowledgement = result; }], (error) => {
     assert.equal(error?.message, "RATE_LIMITED");
