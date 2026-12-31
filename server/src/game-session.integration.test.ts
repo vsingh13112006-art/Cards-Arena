@@ -91,7 +91,7 @@ test("PostgreSQL game-session concurrency, idempotency, authorization and settle
   const concurrentStart = await startRoom("BCD345");
   const concurrent = await Promise.allSettled([
     repository.act("BCD345", "user-a", concurrentStart.version, "concurrent-action-0001", { type: "view" }),
-    repository.act("BCD345", "user-a", concurrentStart.version, "concurrent-action-0002", { type: "pack" }),
+    repository.act("BCD345", "user-a", concurrentStart.version, "concurrent-action-0002", { type: "view" }),
   ]);
   assert.equal(concurrent.filter((result) => result.status === "fulfilled").length, 1);
   const rejected = concurrent.find((result) => result.status === "rejected");
