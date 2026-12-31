@@ -89,7 +89,7 @@ test("real Socket.IO handshake rejects an invalid access token", async () => {
   const harness = await createHarness();
   const client = connect(harness.url, "invalid-test-token", allowedOrigin);
   try {
-    const [error] = await once(client, "connect_error") as [Error];
+    const [error] = await waitForSocketEvent<[Error]>(client, "connect_error");
     assert.match(error.message, /UNAUTHENTICATED/);
   } finally {
     client.disconnect();
@@ -101,7 +101,7 @@ test("origin-less native-style clients still require a valid access token", asyn
   const harness = await createHarness();
   const client = connect(harness.url, "valid-test-token");
   try {
-    await once(client, "connect");
+    await waitForSocketEvent(client, "connect");
     assert.equal(client.connected, true);
   } finally {
     client.disconnect();
