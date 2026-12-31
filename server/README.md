@@ -58,3 +58,11 @@ Host-controlled match termination is intentionally not enabled yet: the owner ha
 - Fastify's structured Pino logger is enabled. Authorization headers and token-shaped fields are redacted; do not log credentials, private cards, or raw auth payloads.
 - SIGINT/SIGTERM trigger one idempotent shutdown sequence: stop the turn-timeout scheduler, close Socket.IO connections, close Fastify, then end the PostgreSQL pool. Every cleanup step is attempted even if an earlier step fails; shutdown errors are logged and set a non-zero process exit code.
 - The server uses a bounded PostgreSQL pool (10 connections, 5-second connection timeout). Keep readiness probes separate from liveness probes so a temporary database outage does not cause unnecessary process restarts.
+
+## Socket abuse controls
+
+- Authenticated inbound socket events pass through per-user sliding-window limits before any event handler runs. Defaults: room creation 5/minute, room joining 10/minute, game actions 30/10 seconds, and other events 100/10 seconds.
+- Limits are shared across a user's active sockets within one server process. They are intentionally process-local; multi-instance deployments need a shared limiter (for example Redis) before horizontal scaling.
+- Socket payloads are capped at 16 KiB. Oversized packets are rejected by Socket.IO before application handlers.
+- A rejected event receives a Socket.IO middleware error with code `RATE_LIMITED`; clients should surface a calm retry message rather than retrying in a tight loop.
+- The in-memory limiter caps tracked keys at 10,000 and fails closed for new keys when the cap is reached and no expired entries can be pruned. This is a per-process safeguard, not a substitute for edge-level connection and IP limits.
