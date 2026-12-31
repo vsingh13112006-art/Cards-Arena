@@ -89,6 +89,36 @@ test("PostgreSQL game-session concurrency, idempotency, authorization and settle
   );
   assert.equal(overCapacitySession.rowCount, 0, "over-capacity rooms must not create a game session");
 
+  // Only the authenticated host may start, and concurrent start requests
+  // must serialize to exactly one dealt session.
+  await pool.query(
+    "INSERT INTO game_rooms (code, host_user_id, status, max_players) VALUES ('FGH789', 'user-a', 'lobby', 6)",
+  );
+  await pool.query(
+    "INSERT INTO room_members (room_code, user_id, seat) VALUES ('FGH789', 'user-a', 0), ('FGH789', 'user-b', 1)",
+  );
+  await assert.rejects(
+    repository.start("FGH789", "user-b"),
+    (error: unknown) => error instanceof GameSessionError && error.code === "HOST_ONLY",
+  );
+  const simultaneousStarts = await Promise.allSettled([
+    repository.start("FGH789", "user-a"),
+    repository.start("FGH789", "user-a"),
+  ]);
+  assert.equal(simultaneousStarts.filter((result) => result.status === "fulfilled").length, 1);
+  const rejectedStart = simultaneousStarts.find((result) => result.status === "rejected");
+  assert.ok(rejectedStart && rejectedStart.status === "rejected");
+  assert.ok(rejectedStart.reason instanceof GameSessionError);
+  assert.equal(rejectedStart.reason.code, "ROOM_NOT_STARTABLE");
+  const startedRows = await pool.query(
+    "SELECT COUNT(*)::int AS count FROM game_sessions WHERE room_code = 'FGH789'",
+  );
+  assert.equal(startedRows.rows[0].count, 1);
+  const startedRoom = await pool.query(
+    "SELECT status FROM game_rooms WHERE code = 'FGH789'",
+  );
+  assert.equal(startedRoom.rows[0].status, "in_progress");
+
   const duplicateStart = await startRoom("ABC234");
   const duplicateKey = "same-action-key-0001";
   const duplicateResults = await Promise.all([
