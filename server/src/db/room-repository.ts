@@ -111,21 +111,21 @@ export class DatabaseRoomRepository {
 
   async getForUser(input: string, userId: string): Promise<PublicRoom> {
     const code = this.normalizeCode(input);
-    const roomResult = await this.pool.query<RoomRow>(
-      "SELECT code, host_user_id, created_at, max_players, status FROM game_rooms WHERE code = $1",
-      [code],
-    );
-    const room = roomResult.rows[0];
-    if (!room) throw new RoomError("ROOM_NOT_FOUND");
-
-    const members = await this.pool.query<MemberRow>(
-      "SELECT user_id, seat FROM room_members WHERE room_code = $1 ORDER BY seat",
-      [code],
-    );
-    if (!members.rows.some((member) => member.user_id === userId)) {
-      throw new RoomError("NOT_ROOM_MEMBER");
-    }
-    return this.toPublicRoom(room, members.rows);
+    // Share-lock the parent room while checking membership. Leave/delete takes
+    // an exclusive room lock, so a reconnect cannot restore a stale membership.
+    return this.transaction(async (client) => {
+      const roomResult = await client.query<RoomRow>(
+        "SELECT code, host_user_id, created_at, max_players, status FROM game_rooms WHERE code = $1 FOR SHARE",
+        [code],
+      );
+      const room = roomResult.rows[0];
+      if (!room) throw new RoomError("ROOM_NOT_FOUND");
+      const members = await this.readMembers(client, code);
+      if (!members.some((member) => member.user_id === userId)) {
+        throw new RoomError("NOT_ROOM_MEMBER");
+      }
+      return this.toPublicRoom(room, members);
+    });
   }
 
   async close(): Promise<void> {
