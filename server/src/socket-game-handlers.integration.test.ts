@@ -150,4 +150,21 @@ test("production game socket handlers start, recover, broadcast private views an
   assert.equal(afterHost.players[1].cards, null);
   assert.equal(afterGuest.players[0].cards, null);
   assert.ok(afterGuest.players[1].cards);
+
+  // A fresh authenticated socket for the same user must recover the persisted
+  // projection without receiving another player's private cards.
+  guest.disconnect();
+  const reconnectedGuest = connect(server.url, "user-b");
+  t.after(() => reconnectedGuest.disconnect());
+  await waitFor(reconnectedGuest, "connect");
+  const recoveredAfterReconnect = await request<{ ok: boolean; data: PlayerGameView }>(
+    reconnectedGuest,
+    "game:get",
+    { code: "ABC234" },
+  );
+  assert.equal(recoveredAfterReconnect.ok, true);
+  assert.equal(recoveredAfterReconnect.data.version, action.data.version);
+  assert.equal(recoveredAfterReconnect.data.players[0].cards, null);
+  assert.ok(recoveredAfterReconnect.data.players[1].cards);
+  assert.equal(recoveredAfterReconnect.data.turnDeadlineAt, action.data.turnDeadlineAt);
 });
