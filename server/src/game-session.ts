@@ -1,6 +1,6 @@
 import { Pool, type PoolClient } from "pg";
 import { z } from "zod";
-import { applyBettingAction, createBettingState, legalBettingActions, PROPOSED_BETTING_RULES, type BettingAction, type BettingState } from "../../src/game/betting-state.js";
+import { applyBettingAction, applyTurnTimeout, createBettingState, legalBettingActions, PROPOSED_BETTING_RULES, type BettingAction, type BettingState } from "../../src/game/betting-state.js";
 import { deal } from "../../src/game/deal.js";
 import type { PlayerGameView } from "../../src/shared/protocol.js";
 
