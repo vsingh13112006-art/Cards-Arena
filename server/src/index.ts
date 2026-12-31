@@ -7,7 +7,8 @@ import { RoomError, RoomManager } from "./room-manager.js";
 import { DatabaseRoomRepository } from "./db/room-repository.js";
 import { GameSessionError, GameSessionRepository } from "./game-session.js";
 import { closeInOrder } from "./shutdown.js";
-import { eventRateLimit, SlidingWindowRateLimiter } from "./rate-limit.js";
+import { SlidingWindowRateLimiter } from "./rate-limit.js";
+import { createSocketRateLimitMiddleware } from "./socket-rate-limit.js";
 
 if (env.NODE_ENV === "production" &&
     (!env.DATABASE_URL || !env.SUPABASE_URL || !env.SUPABASE_PUBLISHABLE_KEY)) {
@@ -125,16 +126,11 @@ io.on("connection", (socket) => {
   void socket.join(`user:${userId}`);
 
   // Packet middleware runs before event handlers; limits are shared per user.
-  socket.use(([event], next) => {
-    const eventName = typeof event === "string" ? event : "invalid:event";
-    const policy = eventRateLimit(eventName);
-    if (!socketRateLimiter.consume(userId + ":" + eventName, policy.limit, policy.windowMs)) {
-      app.log.warn({ userId, event: eventName }, "Socket event rate limit exceeded");
-      next(new Error("RATE_LIMITED"));
-      return;
-    }
-    next();
-  });
+  socket.use(createSocketRateLimitMiddleware(
+    userId,
+    socketRateLimiter,
+    (eventName) => app.log.warn({ userId, event: eventName }, "Socket event rate limit exceeded"),
+  ));
 
   socket.on("room:create", (payload: unknown, callback?: unknown) => {
     void ack(callback, async () => {
