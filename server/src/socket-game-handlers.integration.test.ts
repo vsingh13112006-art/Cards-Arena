@@ -22,6 +22,8 @@ function request<T>(socket: ClientSocket, event: string, payload: unknown): Prom
   });
 }
 
+const persistedTurnDeadlineAt = Date.now() + 30_000;
+
 function viewFor(userId: string, version = 1): PlayerGameView {
   return {
     roomCode: "ABC234",
@@ -31,7 +33,7 @@ function viewFor(userId: string, version = 1): PlayerGameView {
     currentBlindStake: 10,
     turnPlayerId: 0,
     raiseCount: 0,
-    turnDeadlineAt: Date.now() + 30_000,
+    turnDeadlineAt: persistedTurnDeadlineAt,
     players: [
       { id: 0, name: "Player 1", chips: 4_990, mode: "blind", status: "active",
         cards: userId === "user-a" ? [{ suit: "hearts", rank: "A" }] : null, isYou: userId === "user-a" },
