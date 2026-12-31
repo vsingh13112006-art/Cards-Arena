@@ -9,6 +9,11 @@ export interface PublicRoom {
   players: Array<{ userId: string; seat: number }>;
 }
 
+export interface RoomPresence {
+  roomCode: string;
+  onlineUserIds: string[];
+}
+
 export interface PlayerGameView {
   roomCode: string;
   phase: BettingState["phase"];
