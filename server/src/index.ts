@@ -10,6 +10,7 @@ import { closeInOrder } from "./shutdown.js";
 import { SlidingWindowRateLimiter } from "./rate-limit.js";
 import { createSocketRateLimitMiddleware } from "./socket-rate-limit.js";
 import { createObservabilitySnapshot, isPoolUnderPressure } from "./observability.js";
+import { createHandshakeGuard } from "./handshake-guard.js";
 
 if (env.NODE_ENV === "production" &&
     (!env.DATABASE_URL || !env.SUPABASE_URL || !env.SUPABASE_PUBLISHABLE_KEY)) {
@@ -64,7 +65,21 @@ observabilitySweep.unref();
 const rooms = pool ? new DatabaseRoomRepository(pool) : null;
 const games = pool ? new GameSessionRepository(pool) : null;
 
+const handshakeGuard = createHandshakeGuard(env.webOrigins, new SlidingWindowRateLimiter());
+
 io.use(async (socket, next) => {
+  const originHeader = socket.handshake.headers.origin;
+  const origin = typeof originHeader === "string"
+    ? originHeader
+    : originHeader === undefined
+      ? undefined
+      : "INVALID_ORIGIN_HEADER";
+  const guardError = handshakeGuard(origin, socket.handshake.address);
+  if (guardError) {
+    next(new Error(guardError));
+    return;
+  }
+
   const authToken = socket.handshake.auth.accessToken;
   const header = socket.handshake.headers.authorization;
   const token = typeof authToken === "string"
