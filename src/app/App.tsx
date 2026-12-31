@@ -5,6 +5,9 @@ import type { PublicRoom, PlayerGameView, ServerAck } from '../shared/protocol';
 type AuthSession = {
   access_token: string;
   refresh_token?: string;
+  expires_in?: number;
+  expires_at?: number;
+  token_type?: string;
   user: { id: string; email?: string };
 };
 
@@ -59,7 +62,22 @@ async function authRequest(path: string, body: Record<string, string>): Promise<
   if (!payload.access_token || !payload.user?.id) {
     throw new Error('Account created. Check your email for the confirmation link, then sign in.');
   }
-  return payload as AuthSession;
+  const session = payload as AuthSession;
+  if (!session.expires_at && typeof session.expires_in === 'number') {
+    session.expires_at = Math.floor(Date.now() / 1000) + session.expires_in;
+  }
+  return session;
+}
+
+async function refreshAuthSession(current: AuthSession): Promise<AuthSession> {
+  if (!current.refresh_token) throw new Error('SESSION_REFRESH_UNAVAILABLE');
+  const refreshed = await authRequest('token?grant_type=refresh_token', {
+    refresh_token: current.refresh_token,
+  });
+  if (refreshed.user.id !== current.user.id) {
+    throw new Error('SESSION_USER_MISMATCH');
+  }
+  return refreshed;
 }
 
 function emitAck<T>(socket: SocketLike, event: string, payload: unknown): Promise<Ack<T>> {
@@ -102,6 +120,52 @@ export function App() {
   const roomCodeRef = useRef<string | null>(sessionStorage.getItem(ROOM_KEY));
 
   const configured = Boolean(SUPABASE_URL && SUPABASE_KEY && GAME_SERVER_URL);
+
+  // Rotate Supabase refresh tokens before access-token expiry. Retry transient
+  // failures; end the local session when refresh credentials are rejected.
+  useEffect(() => {
+    if (!session || !configured || !session.refresh_token) return;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const schedule = (delay: number) => {
+      timer = setTimeout(() => void rotate(), delay);
+    };
+    const rotate = async () => {
+      try {
+        const next = await refreshAuthSession(session);
+        if (cancelled) return;
+        sessionStorage.setItem(SESSION_KEY, JSON.stringify(next));
+        setSession(next);
+      } catch (cause) {
+        if (cancelled) return;
+        const message = cause instanceof Error ? cause.message : 'SESSION_REFRESH_FAILED';
+        if (
+          message === 'SESSION_REFRESH_UNAVAILABLE' ||
+          message === 'SESSION_USER_MISMATCH' ||
+          /invalid_grant|refresh token.*(invalid|not found|already used)|session_not_found/i.test(message)
+        ) {
+          sessionStorage.removeItem(SESSION_KEY);
+          sessionStorage.removeItem(ROOM_KEY);
+          roomCodeRef.current = null;
+          setSession(null);
+          setRoom(null);
+          setGame(null);
+          setError('Your sign-in session expired. Please sign in again.');
+          return;
+        }
+        setError('Could not refresh your sign-in session. Retrying automatically…');
+        schedule(15_000);
+      }
+    };
+    const delay = typeof session.expires_at === 'number'
+      ? Math.max(0, session.expires_at * 1000 - Date.now() - 60_000)
+      : 0;
+    schedule(delay);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [session, configured]);
 
   useEffect(() => {
     if (!session || !configured) return;
