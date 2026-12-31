@@ -10,7 +10,7 @@ import { closeInOrder } from "./shutdown.js";
 import { SlidingWindowRateLimiter } from "./rate-limit.js";
 import { createSocketRateLimitMiddleware } from "./socket-rate-limit.js";
 import { createObservabilitySnapshot, isPoolUnderPressure } from "./observability.js";
-import { createHandshakeGuard } from "./handshake-guard.js";
+import { createSocketAuthMiddleware } from "./socket-auth.js";
 
 if (env.NODE_ENV === "production" &&
     (!env.DATABASE_URL || !env.SUPABASE_URL || !env.SUPABASE_PUBLISHABLE_KEY)) {
@@ -67,41 +67,14 @@ const games = pool ? new GameSessionRepository(pool) : null;
 
 const handshakeGuard = createHandshakeGuard(env.webOrigins, new SlidingWindowRateLimiter());
 
-io.use(async (socket, next) => {
-  const originHeader = socket.handshake.headers.origin;
-  const origin = typeof originHeader === "string"
-    ? originHeader
-    : originHeader === undefined
-      ? undefined
-      : "INVALID_ORIGIN_HEADER";
-  const guardError = handshakeGuard(origin, socket.handshake.address);
-  if (guardError) {
-    next(new Error(guardError));
-    return;
-  }
-
-  const authToken = socket.handshake.auth.accessToken;
-  const header = socket.handshake.headers.authorization;
-  const token = typeof authToken === "string"
-    ? authToken
-    : typeof header === "string" && header.startsWith("Bearer ")
-      ? header.slice(7)
-      : "";
-  try {
-    const user = await verifySupabaseAccessToken(token, {
-      url: env.SUPABASE_URL,
-      publishableKey: env.SUPABASE_PUBLISHABLE_KEY,
-    });
-    socket.data.userId = user.id;
-    next();
-  } catch (error) {
-    next(new Error(
-      error instanceof Error && error.message === "AUTH_SERVICE_UNAVAILABLE"
-        ? "AUTH_SERVICE_UNAVAILABLE"
-        : "UNAUTHENTICATED",
-    ));
-  }
-});
+io.use(createSocketAuthMiddleware({
+  allowedOrigins: env.webOrigins,
+  limiter: new SlidingWindowRateLimiter(),
+  verifyToken: (token) => verifySupabaseAccessToken(token, {
+    url: env.SUPABASE_URL,
+    publishableKey: env.SUPABASE_PUBLISHABLE_KEY,
+  }),
+}));
 
 type Result<T> = { ok: true; data: T } | { ok: false; error: string };
 
