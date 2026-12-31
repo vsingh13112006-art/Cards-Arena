@@ -186,6 +186,34 @@ test("PostgreSQL game-session concurrency, idempotency, authorization and settle
   assert.equal(view.players.reduce((sum, player) => sum + player.chips, 0), initialChips);
   assert.ok(view.players.every((player) => player.cards !== null), "completed showdown reveals cards to seated players");
 
+  const foldSettlementStart = await startRoom("DEF678");
+  const foldSettlementKey = "fold-settlement-action-01";
+  const foldSettlement = await repository.act(
+    "DEF678",
+    "user-a",
+    foldSettlementStart.version,
+    foldSettlementKey,
+    { type: "pack" },
+  );
+  const foldSettlementRetry = await repository.act(
+    "DEF678",
+    "user-a",
+    foldSettlementStart.version,
+    foldSettlementKey,
+    { type: "pack" },
+  );
+  assert.deepEqual(foldSettlementRetry, foldSettlement, "terminal Pack retries must replay the committed settlement");
+  assert.equal(foldSettlement.phase, "complete");
+  assert.equal(foldSettlement.result?.reason, "last-player-standing");
+  assert.deepEqual(foldSettlement.result?.winners, [1]);
+  assert.equal(foldSettlement.pot, 0);
+  assert.equal(foldSettlement.players[1].chips, 5_010);
+  assert.equal(foldSettlement.players.reduce((sum, player) => sum + player.chips, 0), 10_000);
+  const finishedFoldRoom = await pool.query(
+    "SELECT status FROM game_rooms WHERE code = 'DEF678'",
+  );
+  assert.equal(finishedFoldRoom.rows[0].status, "finished");
+
   const timeoutStart = await startRoom("DEF567");
   await pool.query(
     "UPDATE game_sessions SET turn_deadline_at = now() - interval '1 second' WHERE room_code = $1",
