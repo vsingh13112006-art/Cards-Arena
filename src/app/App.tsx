@@ -463,10 +463,13 @@ export function App() {
               {game.players.map((player) => {
                 const winner = game.result?.winners.includes(player.id) ?? false;
                 const activeTurn = game.phase === 'betting' && player.id === game.turnPlayerId;
+                const roomMember = room.players.find((member) => member.seat === player.id);
+                const isOnline = roomMember ? onlineUserIds.includes(roomMember.userId) : false;
                 return <article className={`player-seat${player.isYou ? ' self' : ''}${activeTurn ? ' active-turn' : ''}${player.status === 'folded' || player.status === 'eliminated' ? ' folded' : ''}`} key={player.id}>
                   <div className="cards">{player.status !== 'eliminated' && [0, 1, 2].map((index) => <CardView key={index} card={player.cards?.[index]} />)}</div>
                   <b>{player.isYou ? 'You' : player.name}</b><span>{player.chips.toLocaleString()} chips</span>
                   <small>{winner ? 'Winner' : player.status === 'folded' ? 'Packed' : player.status === 'eliminated' ? 'Out' : activeTurn ? 'Playing now' : player.mode === 'seen' ? 'Seen' : 'Blind'}</small>
+                  <small className={isOnline ? 'presence-online' : 'presence-offline'}><span aria-hidden="true">●</span> {isOnline ? 'Online' : 'Offline'}</small>
                 </article>;
               })}
             </div>
