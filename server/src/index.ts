@@ -134,9 +134,9 @@ void sweepExpiredTurns();
 const socketRateLimiter = new SlidingWindowRateLimiter();
 async function publishPresence(room: import("./room-manager.js").PublicRoom): Promise<void> { await broadcastRoomPresence(io, room); }
 
-io.on("connection", (socket) => {
+io.on("connection", async (socket) => {
   const userId = socket.data.userId as string;
-  void socket.join(`user:${userId}`);
+  await socket.join(`user:${userId}`);
 
   // Packet middleware runs before event handlers; limits are shared per user.
   socket.use(createSocketRateLimitMiddleware(
@@ -202,6 +202,7 @@ io.on("connection", (socket) => {
         if (rooms) await rooms.getForUser(room.code, userId);
         else memoryRooms.getForUser(room.code, userId);
       });
+      await publishPresence(room);
       return room;
     });
   });
