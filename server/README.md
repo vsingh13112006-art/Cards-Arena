@@ -70,6 +70,11 @@ The PostgreSQL integration suite includes a bounded database concurrency smoke t
 
 Run it with the normal server test command and `CARDS_ARENA_TEST_DATABASE_URL` configured. Use a dedicated disposable test database; the suite creates and drops an isolated schema.
 
+## Socket handshake protection
+
+- Browser WebSocket handshakes are accepted only when the `Origin` header exactly matches one of the comma-separated `WEB_ORIGINS` entries. Unexpected and malformed origin headers are rejected before Supabase token verification. Origin-less native clients are still required to pass token verification.
+- Handshakes are limited to 60 per minute per remote address, before Supabase Auth is called. This is a process-local abuse-control layer, not identity authentication. Behind a reverse proxy or shared NAT, the observed remote address may be shared by many users; tune the threshold for the hosting topology and do not trust forwarded IP headers unless the proxy chain is explicitly configured and trusted.
+
 ## Socket abuse controls
 
 - Authenticated inbound socket events pass through per-user sliding-window limits before any event handler runs. Defaults: room creation 5/minute, room joining 10/minute, game actions 30/10 seconds, and other events 100/10 seconds.
