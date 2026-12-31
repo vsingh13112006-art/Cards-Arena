@@ -29,6 +29,7 @@ test("PostgreSQL game-session concurrency, idempotency, authorization and settle
       code varchar(6) PRIMARY KEY,
       host_user_id text NOT NULL,
       status text NOT NULL,
+      max_players integer NOT NULL DEFAULT 6,
       version integer NOT NULL DEFAULT 1,
       updated_at timestamptz NOT NULL DEFAULT now()
     );
@@ -69,6 +70,24 @@ test("PostgreSQL game-session concurrency, idempotency, authorization and settle
     );
     return repository.start(code, "user-a");
   }
+
+  // The database room capacity is authoritative: a corrupted/legacy room
+  // with more members than max_players must never deal extra hands.
+  await pool.query(
+    "INSERT INTO game_rooms (code, host_user_id, status, max_players) VALUES ('FGH678', 'user-a', 'lobby', 6)",
+  );
+  await pool.query(
+    "INSERT INTO room_members (room_code, user_id, seat) VALUES " +
+    Array.from({ length: 7 }, (_, seat) => `('FGH678', 'user-${String.fromCharCode(97 + seat)}', ${seat})`).join(", "),
+  );
+  await assert.rejects(
+    repository.start("FGH678", "user-a"),
+    (error: unknown) => error instanceof GameSessionError && error.code === "INVALID_PLAYER_COUNT",
+  );
+  const overCapacitySession = await pool.query(
+    "SELECT room_code FROM game_sessions WHERE room_code = 'FGH678'",
+  );
+  assert.equal(overCapacitySession.rowCount, 0, "over-capacity rooms must not create a game session");
 
   const duplicateStart = await startRoom("ABC234");
   const duplicateKey = "same-action-key-0001";
