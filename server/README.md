@@ -11,6 +11,9 @@ All requests require an authenticated socket and use an acknowledgement callback
 - `room:leave` — `{ code: string }`
 - `room:get` — `{ code: string }`; membership required
 - `room:updated` — broadcast after room changes
+- `room:presence` — `{ roomCode, onlineUserIds }`; server-derived live connection status for current room members.
+
+Room presence is derived from authenticated Socket.IO user channels, never from client claims. Multiple tabs/devices for one account count as one online player; a user is online while at least one authenticated socket remains connected. Presence is refreshed after room create/join/recovery and after a member's socket disconnects. The default in-memory Socket.IO adapter provides cross-socket visibility only within one server process; multi-instance deployments require a shared Socket.IO adapter before presence can be treated as cluster-wide.
 
 ## Configuration
 
