@@ -299,7 +299,7 @@ export function App() {
     roomCodeRef.current = result.data.code;
     sessionStorage.setItem(ROOM_KEY, result.data.code);
     setRoom(result.data);
-    setOnlineUserIds([session.user.id]);
+    setOnlineUserIds(session ? [session.user.id] : []);
     setGame(null);
     setNotice(event === 'room:create' ? 'Room created. Share the code with your friends.' : 'You joined the room.');
   }
