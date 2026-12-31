@@ -1,5 +1,5 @@
 import type { Server, Socket } from "socket.io";
-import { GameSessionError, type GameSessionRepository, type PlayerGameView } from "./game-session.js";
+import { GameSessionError, type GameSessionRepository } from "./game-session.js";
 import type { DatabaseRoomRepository } from "./db/room-repository.js";
 
 type Result<T> = { ok: true; data: T } | { ok: false; error: string };
