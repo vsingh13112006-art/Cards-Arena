@@ -67,14 +67,16 @@ export class GameSessionRepository {
 
   async start(roomCode: string, userId: string): Promise<PlayerGameView> {
     return this.transaction(async (client) => {
-      const room = await client.query<{ host_user_id: string; status: string }>(
-        "SELECT host_user_id, status FROM game_rooms WHERE code = $1 FOR UPDATE", [roomCode],
+      const room = await client.query<{ host_user_id: string; status: string; max_players: number }>(
+        "SELECT host_user_id, status, max_players FROM game_rooms WHERE code = $1 FOR UPDATE", [roomCode],
       );
       if (!room.rows[0]) throw new GameSessionError("ROOM_NOT_FOUND");
       if (room.rows[0].host_user_id !== userId) throw new GameSessionError("HOST_ONLY");
       if (room.rows[0].status !== "lobby") throw new GameSessionError("ROOM_NOT_STARTABLE");
       const members = await this.members(client, roomCode);
-      if (members.length < 2 || members.length > 8) throw new GameSessionError("INVALID_PLAYER_COUNT");
+      if (members.length < 2 || members.length > room.rows[0].max_players) {
+        throw new GameSessionError("INVALID_PLAYER_COUNT");
+      }
 
       const hands = deal(members.length);
       const players = members.map((member, index) => ({
