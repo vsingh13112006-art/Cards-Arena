@@ -4,7 +4,7 @@ import { once } from "node:events";
 import test from "node:test";
 import { Server } from "socket.io";
 import { io as createClient, type Socket as ClientSocket } from "socket.io-client";
-import type { PlayerGameView } from "./game-session.js";
+import { GameSessionError, type PlayerGameView } from "./game-session.js";
 import { registerGameSocketHandlers } from "./socket-game-handlers.js";
 
 const origin = "https://cards-arena.example";
@@ -51,15 +51,15 @@ async function harness() {
     players: [{ userId: "user-a", seat: 0 }, { userId: "user-b", seat: 1 }] };
   const rooms = {
     getForUser: async (_code: string, userId: string) => {
-      if (!room.players.some((player) => player.userId === userId)) throw new Error("NOT_ROOM_MEMBER");
+      if (!room.players.some((player) => player.userId === userId)) throw new GameSessionError("NOT_ROOM_MEMBER");
       return room;
     },
   };
   let currentVersion = 1;
   const games = {
     start: async (code: string, userId: string) => {
-      if (code !== room.code) throw new Error("ROOM_NOT_FOUND");
-      if (userId !== room.hostUserId) throw new Error("HOST_ONLY");
+      if (code !== room.code) throw new GameSessionError("ROOM_NOT_FOUND");
+      if (userId !== room.hostUserId) throw new GameSessionError("HOST_ONLY");
       return viewFor(userId, currentVersion);
     },
     get: async (code: string, userId: string) => {
@@ -70,7 +70,7 @@ async function harness() {
     act: async (code: string, userId: string, version: number) => {
       if (code !== room.code) throw new Error("ROOM_NOT_FOUND");
       if (!room.players.some((player) => player.userId === userId)) throw new Error("NOT_ROOM_MEMBER");
-      if (version !== currentVersion) throw new Error("STALE_GAME_VERSION");
+      if (version !== currentVersion) throw new GameSessionError("STALE_GAME_VERSION");
       currentVersion += 1;
       return viewFor(userId, currentVersion);
     },
