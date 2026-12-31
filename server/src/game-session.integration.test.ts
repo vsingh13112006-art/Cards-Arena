@@ -44,6 +44,7 @@ test("PostgreSQL game-session concurrency, idempotency, authorization and settle
       phase text NOT NULL,
       version integer NOT NULL,
       state jsonb NOT NULL,
+      turn_deadline_at timestamptz,
       updated_at timestamptz NOT NULL DEFAULT now()
     );
     CREATE TABLE game_action_receipts (
@@ -113,4 +114,34 @@ test("PostgreSQL game-session concurrency, idempotency, authorization and settle
   assert.equal(view.pot, 0);
   assert.equal(view.players.reduce((sum, player) => sum + player.chips, 0), initialChips);
   assert.ok(view.players.every((player) => player.cards !== null), "completed showdown reveals cards to seated players");
+
+  const timeoutStart = await startRoom("DEF567");
+  await pool.query(
+    "UPDATE game_sessions SET turn_deadline_at = now() - interval '1 second' WHERE room_code = $1",
+    ["DEF567"],
+  );
+  const expiredTurns = await repository.expireDueTurns(10, new Date());
+  assert.equal(expiredTurns.length, 1);
+  assert.equal(expiredTurns[0].roomCode, "DEF567");
+  assert.equal(expiredTurns[0].recipients.length, 2);
+  const timedOutView = await repository.get("DEF567", "user-a");
+  assert.equal(timedOutView.version, timeoutStart.version + 1);
+  assert.equal(timedOutView.history.at(-1)?.action, "pack");
+  assert.equal(timedOutView.players[0].status, "folded");
+  assert.equal(await repository.expireDueTurns(10, new Date()).then((items) => items.length), 0);
+
+  const actionRaceStart = await startRoom("EFG678");
+  await pool.query(
+    "UPDATE game_sessions SET turn_deadline_at = now() - interval '1 second' WHERE room_code = $1",
+    ["EFG678"],
+  );
+  const race = await Promise.allSettled([
+    repository.act("EFG678", "user-a", actionRaceStart.version, "expired-turn-action-0001", { type: "view" }),
+    repository.expireDueTurns(10, new Date()),
+  ]);
+  const raceView = await repository.get("EFG678", "user-a");
+  assert.equal(raceView.version, actionRaceStart.version + 1);
+  assert.equal(raceView.history.filter((entry) => entry.action === "pack").length, 1);
+  assert.equal(raceView.history.filter((entry) => entry.action === "view").length, 0);
+  assert.ok(race.some((result) => result.status === "fulfilled"));
 });
