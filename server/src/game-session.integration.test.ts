@@ -144,4 +144,37 @@ test("PostgreSQL game-session concurrency, idempotency, authorization and settle
   assert.equal(raceView.history.filter((entry) => entry.action === "pack").length, 1);
   assert.equal(raceView.history.filter((entry) => entry.action === "view").length, 0);
   assert.ok(race.some((result) => result.status === "fulfilled"));
+
+  // Bounded concurrency smoke test: 16 independent rooms share an 8-connection
+  // pool. This exercises transaction contention without brittle timing gates.
+  const roomCodes = [
+    "GHA234", "GHJ234", "GHK234", "GHL234",
+    "GHM234", "GHN234", "GHP234", "GHQ234",
+    "GHR234", "GHS234", "GHT234", "GHU234",
+    "GHV234", "GHW234", "GHX234", "GHY234",
+  ];
+  const loadStartedAt = performance.now();
+  const loadStarts = await Promise.all(roomCodes.map((code) => startRoom(code)));
+  const loadReads = await Promise.all(roomCodes.flatMap((code) => [
+    repository.get(code, "user-a"),
+    repository.get(code, "user-b"),
+  ]));
+  assert.equal(loadReads.length, 32);
+  assert.ok(loadReads.every((snapshot) => snapshot.players.length === 2));
+
+  const loadActions = await Promise.all(loadStarts.map((snapshot, index) =>
+    repository.act(
+      roomCodes[index],
+      "user-a",
+      snapshot.version,
+      `load-view-${roomCodes[index]}-0001`,
+      { type: "view" },
+    ),
+  ));
+  assert.equal(loadActions.length, 16);
+  assert.ok(loadActions.every((snapshot) => snapshot.version === 2));
+  const loadDurationMs = Math.round(performance.now() - loadStartedAt);
+  console.info(
+    `[load-smoke] rooms=16 pool=8 reads=32 writes=16 duration_ms=${loadDurationMs}`,
+  );
 });
