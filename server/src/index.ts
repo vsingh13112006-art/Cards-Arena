@@ -6,6 +6,7 @@ import { verifySupabaseAccessToken } from "./auth.js";
 import { RoomError, RoomManager } from "./room-manager.js";
 import { DatabaseRoomRepository } from "./db/room-repository.js";
 import { GameSessionError, GameSessionRepository } from "./game-session.js";
+import { closeInOrder } from "./shutdown.js";
 
 if (env.NODE_ENV === "production" &&
     (!env.DATABASE_URL || !env.SUPABASE_URL || !env.SUPABASE_PUBLISHABLE_KEY)) {
@@ -214,7 +215,11 @@ io.on("connection", (socket) => {
   });
 });
 
-app.get("/healthz", async () => ({ status: "ok", service: "cards-arena-server" }));
+app.get("/healthz", async () => ({
+  status: "ok",
+  service: "cards-arena-server",
+  uptimeSeconds: Math.floor(process.uptime()),
+}));
 app.get("/readyz", async (_request, reply) => {
   if (!env.SUPABASE_URL || !env.SUPABASE_PUBLISHABLE_KEY) {
     return reply.code(503).send({ status: "not_ready", reason: "AUTH_NOT_CONFIGURED" });
@@ -225,19 +230,32 @@ app.get("/readyz", async (_request, reply) => {
   try {
     await pool.query("SELECT 1");
     return { status: "ready", service: "cards-arena-server", database: "connected" };
-  } catch {
+  } catch (error) {
+    app.log.error({ err: error }, "Readiness database check failed");
     return reply.code(503).send({ status: "not_ready", reason: "DATABASE_UNAVAILABLE" });
   }
 });
 
-const shutdown = async (signal: string) => {
-  app.log.info({ signal }, "Shutting down Cards Arena server");
-  clearInterval(timeoutSweep);
-  io.close();
-  if (rooms) await rooms.close();
-  await app.close();
-  process.exit(0);
-};
+let shutdownPromise: Promise<void> | null = null;
+function shutdown(signal: string): Promise<void> {
+  if (shutdownPromise) return shutdownPromise;
+  shutdownPromise = (async () => {
+    app.log.info({ signal }, "Shutting down Cards Arena server");
+    clearInterval(timeoutSweep);
+    try {
+      await closeInOrder([
+        () => new Promise<void>((resolve) => io.close(() => resolve())),
+        () => app.close(),
+        () => pool?.end() ?? Promise.resolve(),
+      ]);
+      app.log.info("Cards Arena server shutdown complete");
+    } catch (error) {
+      app.log.error({ err: error }, "Cards Arena server shutdown completed with errors");
+      process.exitCode = 1;
+    }
+  })();
+  return shutdownPromise;
+}
 process.once("SIGINT", () => void shutdown("SIGINT"));
 process.once("SIGTERM", () => void shutdown("SIGTERM"));
 
