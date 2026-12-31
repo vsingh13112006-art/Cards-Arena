@@ -142,7 +142,7 @@ export function App() {
         if (
           message === 'SESSION_REFRESH_UNAVAILABLE' ||
           message === 'SESSION_USER_MISMATCH' ||
-          /invalid_grant|refresh token.*(invalid|not found|already used)|session_not_found/i.test(message)
+          /invalid_grant|invalid.*refresh token|refresh token.*(invalid|not found|already used)|session_not_found/i.test(message)
         ) {
           sessionStorage.removeItem(SESSION_KEY);
           sessionStorage.removeItem(ROOM_KEY);
