@@ -19,7 +19,7 @@ Implementation: src/game/betting-state.ts.
 - Pack folds the current player. The final active player wins the pot.
 - Show is available when two active players remain; it charges the current applicable stake, compares hands and settles the pot.
 - Sideshow is available only after a cost is configured. It compares the requester with an eligible target. The requester loses ties.
-- Timeout is represented by applyTurnTimeout, which packs the current player. A server scheduler and authoritative deadline are still required.
+- Timeout is represented by applyTurnTimeout, which packs the current player. The backend persists a deadline per turn, enforces it inside the action transaction, and sweeps expired rows every second. A restart does not reset deadlines; the first sweep after startup processes overdue turns.
 
 ## Versioning and accounting
 
