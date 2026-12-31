@@ -9,6 +9,7 @@ import { GameSessionError, GameSessionRepository } from "./game-session.js";
 import { closeInOrder } from "./shutdown.js";
 import { SlidingWindowRateLimiter } from "./rate-limit.js";
 import { createSocketRateLimitMiddleware } from "./socket-rate-limit.js";
+import { createObservabilitySnapshot, isPoolUnderPressure } from "./observability.js";
 
 if (env.NODE_ENV === "production" &&
     (!env.DATABASE_URL || !env.SUPABASE_URL || !env.SUPABASE_PUBLISHABLE_KEY)) {
@@ -29,15 +30,37 @@ const io = new Server(app.server, {
   pingInterval: 25_000,
 });
 const memoryRooms = new RoomManager();
+const DATABASE_POOL_MAX = 10;
 const pool = env.DATABASE_URL
   ? new Pool({
       connectionString: env.DATABASE_URL,
-      max: 10,
+      max: DATABASE_POOL_MAX,
       idleTimeoutMillis: 30_000,
       connectionTimeoutMillis: 5_000,
       ssl: { rejectUnauthorized: true },
     })
   : null;
+if (pool) {
+  pool.on("error", (error) => {
+    app.log.error({ err: error }, "Unexpected PostgreSQL pool client error");
+  });
+}
+
+let lastPoolPressureLogAt = 0;
+const observabilitySweep = setInterval(() => {
+  if (!pool || !isPoolUnderPressure(pool, DATABASE_POOL_MAX)) return;
+  const now = Date.now();
+  if (now - lastPoolPressureLogAt < 60_000) return;
+  lastPoolPressureLogAt = now;
+  const metrics = createObservabilitySnapshot(
+    pool,
+    process.uptime(),
+    process.memoryUsage(),
+  );
+  app.log.warn({ metrics }, "PostgreSQL pool is under pressure");
+}, 15_000);
+observabilitySweep.unref();
+
 const rooms = pool ? new DatabaseRoomRepository(pool) : null;
 const games = pool ? new GameSessionRepository(pool) : null;
 
@@ -256,6 +279,7 @@ function shutdown(signal: string): Promise<void> {
   shutdownPromise = (async () => {
     app.log.info({ signal }, "Shutting down Cards Arena server");
     clearInterval(timeoutSweep);
+    clearInterval(observabilitySweep);
     try {
       await closeInOrder([
         () => new Promise<void>((resolve) => io.close(() => resolve())),
