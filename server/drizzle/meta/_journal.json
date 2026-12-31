@@ -15,6 +15,13 @@
       "when": 1798740001000,
       "tag": "0002_authoritative_game_sessions",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798740002000,
+      "tag": "0003_persisted_turn_deadlines",
+      "breakpoints": true
     }
   ]
 }
