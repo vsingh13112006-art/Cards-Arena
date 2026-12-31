@@ -65,8 +65,6 @@ observabilitySweep.unref();
 const rooms = pool ? new DatabaseRoomRepository(pool) : null;
 const games = pool ? new GameSessionRepository(pool) : null;
 
-const handshakeGuard = createHandshakeGuard(env.webOrigins, new SlidingWindowRateLimiter());
-
 io.use(createSocketAuthMiddleware({
   allowedOrigins: env.webOrigins,
   limiter: new SlidingWindowRateLimiter(),
