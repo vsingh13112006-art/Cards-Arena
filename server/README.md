@@ -16,6 +16,8 @@ All requests require an authenticated socket and use an acknowledgement callback
 
 Copy `.env.example` to `.env` and set `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, and a dedicated Neon `DATABASE_URL`. The bounded `pg` pool uses SSL. Never expose the database URL to the browser or commit it.
 
+Startup validates the complete origin list before opening the server: each entry must be an explicit HTTP(S) origin (no wildcard, credentials, path, query, or fragment), and duplicate origins are rejected. Trailing slashes are normalized. Production requires at least one HTTPS web origin, an HTTPS Supabase URL, a publishable key, and a database URL; an incomplete or insecure production configuration fails startup instead of silently running with weakened settings. Keep preview and production origins explicitly listed in `WEB_ORIGINS`.
+
 ## Migration
 
 From this directory:
