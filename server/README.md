@@ -45,4 +45,8 @@ Disconnects do not automatically delete persisted membership. A reconnecting mem
 
 The server stores the complete private game state in PostgreSQL. A player's cards are returned only to that player until the round is complete; after settlement, hands are revealed to seated players. Clients must never submit card values, balances, winners, pot totals or turn ownership. Action receipts make retries idempotent, and the session row lock serializes concurrent actions.
 
-The current round starts with 5,000 virtual chips per player. Betting defaults remain provisional as documented in `../docs/GAME_RULES.md`; no boot/ante is charged because that rule has not been confirmed. Server-enforced turn deadlines and host-controlled match termination remain follow-up work.
+The current round starts with 5,000 virtual chips per player. Betting defaults remain provisional as documented in `../docs/GAME_RULES.md`; no boot/ante is charged because that rule has not been confirmed.
+
+Each turn has a persisted PostgreSQL deadline. The server sweeps expired turns every second, applies the configured timeout transition (currently provisional Pack after 30 seconds), and emits fresh private projections. The action transaction also checks the deadline, so a late click cannot bypass a timeout if the poller is delayed. Because the deadline is stored in the database, a process restart does not grant a fresh turn. The frontend displays the server-provided remaining time; the browser countdown is informational only.
+
+Host-controlled match termination is intentionally not enabled yet: the owner has not confirmed what should happen to the pot and player contributions when a host ends an active round. No chips are silently discarded or refunded under an invented policy.
