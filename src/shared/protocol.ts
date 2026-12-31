@@ -17,6 +17,7 @@ export interface PlayerGameView {
   currentBlindStake: number;
   turnPlayerId: number;
   raiseCount: number;
+  turnDeadlineAt: number | null;
   players: Array<{
     id: number;
     name: string;
