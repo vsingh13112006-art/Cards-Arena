@@ -307,7 +307,7 @@ export function App() {
       setError(messageFor(result.error));
       return;
     }
-    setGame(result.data);
+    setGame((current) => current && current.roomCode === result.data.roomCode && current.version > result.data.version ? current : result.data);
   }
 
   async function sendAction(action: Record<string, unknown>) {
@@ -327,11 +327,19 @@ export function App() {
     setBusy(false);
     if (!result.ok) {
       setError(messageFor(result.error));
-      const refreshed = await emitAckWithTimeout<GameView>(socket, 'game:get', { code: room.code });
-      if (refreshed.ok) setGame(refreshed.data);
+      if (socket.connected) {
+        const refreshed = await emitAckWithTimeout<GameView>(socket, 'game:get', { code: room.code });
+        if (refreshed.ok) {
+          setGame((current) => current && current.roomCode === refreshed.data.roomCode && current.version > refreshed.data.version
+            ? current
+            : refreshed.data);
+        }
+      }
       return;
     }
-    setGame(result.data);
+    setGame((current) => current && current.roomCode === result.data.roomCode && current.version > result.data.version
+      ? current
+      : result.data);
   }
 
   async function leaveRoom() {
