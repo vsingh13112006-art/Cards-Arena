@@ -47,7 +47,8 @@ class SocketIoTestClient {
     const id = this.nextAckId++;
     this.socket.send("42" + id + JSON.stringify([event, payload]));
     const packet = await this.waitFor((value) => value.startsWith("43" + id));
-    return JSON.parse(packet.slice(("43" + id).length)) as unknown;
+    const args = JSON.parse(packet.slice(("43" + id).length)) as unknown;
+    return Array.isArray(args) && args.length === 1 ? args[0] : args;
   }
 
   close(): void {
@@ -206,9 +207,8 @@ test("real Socket.IO handshake rejects missing or invalid credentials", async (c
   context.after(() => socket.close());
   await new Promise<void>((resolve) => socket.addEventListener("open", resolve));
   await new Promise<void>((resolve) => socket.addEventListener("message", () => resolve()));
-  socket.send("40" + JSON.stringify({ accessToken: "invalid-token" }));
   // A namespace connect_error packet proves the transport opened but auth did not.
-  await new Promise<void>((resolve, reject) => {
+  const rejected = new Promise<void>((resolve, reject) => {
     const timeout = setTimeout(() => reject(new Error("SOCKET_AUTH_REJECTION_TIMEOUT")), 2_000);
     socket.addEventListener("message", ({ data }) => {
       if (data.startsWith("44")) {
@@ -217,6 +217,8 @@ test("real Socket.IO handshake rejects missing or invalid credentials", async (c
       }
     });
   });
+  socket.send("40" + JSON.stringify({ accessToken: "invalid-token" }));
+  await rejected;
 });
 
 test("Socket.IO packet middleware acknowledges rate limits and blocks room creation", async (context) => {
