@@ -58,6 +58,11 @@ Host-controlled match termination is intentionally not enabled yet: the owner ha
 - Fastify's structured Pino logger is enabled. Authorization headers and token-shaped fields are redacted; do not log credentials, private cards, or raw auth payloads.
 - SIGINT/SIGTERM trigger one idempotent shutdown sequence: stop the turn-timeout scheduler, close Socket.IO connections, close Fastify, then end the PostgreSQL pool. Every cleanup step is attempted even if an earlier step fails; shutdown errors are logged and set a non-zero process exit code.
 - The server uses a bounded PostgreSQL pool (10 connections, 5-second connection timeout). Keep readiness probes separate from liveness probes so a temporary database outage does not cause unnecessary process restarts.
+- Unexpected idle-client errors emitted by the PostgreSQL pool are logged as structured server errors. A lightweight 15-second observer checks pool pressure and emits a warning at most once per minute while the pool is saturated or requests are waiting. The warning includes only aggregate pool counts, process uptime, and Node.js memory counters; it never includes credentials, SQL parameters, player identifiers, or game state. The observer is stopped during graceful shutdown.
+
+## Runtime observability
+
+The server exposes no detailed operational metrics publicly. Pool and process measurements are written to structured logs only when the database pool is under pressure. Pool counts include total, idle, waiting, and derived checked-out connections; process measurements include uptime, RSS, heap, and external memory. These are diagnostic signals, not a metrics endpoint or a capacity guarantee.
 
 ## Concurrency smoke test
 
