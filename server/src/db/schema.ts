@@ -68,6 +68,7 @@ export const gameSessions = pgTable(
     phase: varchar("phase", { length: 16 }).notNull(),
     version: integer("version").notNull().default(0),
     state: jsonb("state").$type<Record<string, unknown>>().notNull(),
+    turnDeadlineAt: timestamp("turn_deadline_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
