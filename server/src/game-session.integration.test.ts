@@ -172,7 +172,7 @@ test("PostgreSQL game-session concurrency, idempotency, authorization and settle
     ),
   ));
   assert.equal(loadActions.length, 16);
-  assert.ok(loadActions.every((snapshot) => snapshot.version === 2));
+  assert.ok(loadActions.every((snapshot, index) => snapshot.version === loadStarts[index].version + 1));
   const loadDurationMs = Math.round(performance.now() - loadStartedAt);
   console.info(
     `[load-smoke] rooms=16 pool=8 reads=32 writes=16 duration_ms=${loadDurationMs}`,
