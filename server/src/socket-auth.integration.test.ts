@@ -1,13 +1,21 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import test from "node:test";
-import { once } from "node:events";
 import { Server } from "socket.io";
 import { io as createClient, type Socket as ClientSocket } from "socket.io-client";
 import { SlidingWindowRateLimiter } from "./rate-limit.js";
 import { createSocketAuthMiddleware } from "./socket-auth.js";
 
 const allowedOrigin = "https://cards-arena.example";
+
+function waitForSocketEvent<T extends unknown[]>(
+  socket: ClientSocket,
+  event: string,
+): Promise<T> {
+  return new Promise((resolve) => {
+    socket.once(event, (...args: T) => resolve(args));
+  });
+}
 
 async function createHarness() {
   const httpServer = createServer();
@@ -51,7 +59,7 @@ test("real Socket.IO handshake authenticates and exposes only verified user iden
   const harness = await createHarness();
   const client = connect(harness.url, "valid-test-token", allowedOrigin);
   try {
-    await once(client, "connect");
+    await waitForSocketEvent(client, "connect");
     const identity = await new Promise<{ userId: string }>((resolve, reject) => {
       client.timeout(1_000).emit("test:identity", (error: Error | null, response: { userId: string }) => {
         if (error) reject(error);
@@ -69,7 +77,7 @@ test("real Socket.IO handshake rejects an unlisted browser origin", async () => 
   const harness = await createHarness();
   const client = connect(harness.url, "valid-test-token", "https://attacker.example");
   try {
-    const [error] = await once(client, "connect_error") as [Error];
+    const [error] = await waitForSocketEvent<[Error]>(client, "connect_error");
     assert.match(error.message, /ORIGIN_NOT_ALLOWED/);
   } finally {
     client.disconnect();
