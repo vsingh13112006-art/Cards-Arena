@@ -33,7 +33,7 @@ When `DATABASE_URL` is configured, room operations use PostgreSQL. Create/join/l
 
 Without `DATABASE_URL`, the in-memory manager remains available for local development only. It loses state on restart and is not multi-instance safe. Production startup requires both database and Supabase configuration, and readiness checks the database.
 
-Disconnects do not automatically delete persisted membership. A reconnecting member can restore their Socket.IO room subscription with `room:get`. Explicit `room:leave` removes persistent membership.
+Disconnects do not automatically delete persisted membership. The client keeps the room code in session storage and reconnects indefinitely with bounded backoff; after a successful handshake it restores membership through `room:get`, then fetches the player-specific game snapshot through `game:get`. A timeout or transient database failure does not erase the saved room code. Only authoritative `ROOM_NOT_FOUND` or `NOT_ROOM_MEMBER` responses clear it. Acknowledgement requests time out after 10 seconds, stale recovery responses are ignored, and older game versions cannot overwrite newer snapshots. Explicit `room:leave` removes persistent membership; the client only clears its saved room code after the server confirms the leave. `room:get` takes a PostgreSQL share lock while checking membership so a concurrent leave/delete cannot race with a stale recovery snapshot.
 
 
 ## Authoritative game events
