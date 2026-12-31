@@ -90,6 +90,29 @@ function getPayloadString(payload: unknown, key: string): string {
   return value;
 }
 
+// Deadlines live in Postgres, not in process timers, so a restart does not
+// reset a player's remaining time. The DB row lock arbitrates timeout/action races.
+let timeoutSweepRunning = false;
+async function sweepExpiredTurns(): Promise<void> {
+  if (!games || timeoutSweepRunning) return;
+  timeoutSweepRunning = true;
+  try {
+    const expired = await games.expireDueTurns(50);
+    for (const room of expired) {
+      for (const recipient of room.recipients) {
+        io.to(`user:${recipient.userId}`).emit("game:updated", recipient.view);
+      }
+    }
+  } catch (error) {
+    app.log.error({ err: error }, "Turn timeout sweep failed");
+  } finally {
+    timeoutSweepRunning = false;
+  }
+}
+const timeoutSweep = setInterval(() => void sweepExpiredTurns(), 1_000);
+timeoutSweep.unref();
+void sweepExpiredTurns();
+
 io.on("connection", (socket) => {
   const userId = socket.data.userId as string;
   void socket.join(`user:${userId}`);
@@ -209,6 +232,7 @@ app.get("/readyz", async (_request, reply) => {
 
 const shutdown = async (signal: string) => {
   app.log.info({ signal }, "Shutting down Cards Arena server");
+  clearInterval(timeoutSweep);
   io.close();
   if (rooms) await rooms.close();
   await app.close();
