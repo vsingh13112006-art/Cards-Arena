@@ -12,6 +12,7 @@ import { createSocketRateLimitMiddleware } from "./socket-rate-limit.js";
 import { createObservabilitySnapshot, isPoolUnderPressure } from "./observability.js";
 import { createSocketAuthMiddleware } from "./socket-auth.js";
 import { registerGameSocketHandlers } from "./socket-game-handlers.js";
+import { removeUserFromSocketRoom } from "./socket-room-membership.js";
 
 if (env.NODE_ENV === "production" &&
     (!env.DATABASE_URL || !env.SUPABASE_URL || !env.SUPABASE_PUBLISHABLE_KEY)) {
@@ -174,8 +175,9 @@ io.on("connection", (socket) => {
       const room = rooms
         ? await rooms.leave(code, userId)
         : memoryRooms.leave(code, userId);
-      await socket.leave(code.trim().toUpperCase());
-      io.to(code.trim().toUpperCase()).emit("room:updated", room);
+      const normalizedCode = code.trim().toUpperCase();
+      removeUserFromSocketRoom(io, userId, normalizedCode);
+      io.to(normalizedCode).emit("room:updated", room);
       return { left: true, room };
     });
   });
