@@ -61,12 +61,17 @@ export async function authRequest(
     throw new AuthRequestError(message ?? "Authentication request failed.", response.status, code ?? null);
   }
 
-  if (
-    typeof payload.access_token !== "string" ||
-    payload.access_token.length === 0 ||
-    typeof payload.user?.id !== "string" ||
-    payload.user.id.length === 0
-  ) {
+  if (typeof payload.access_token !== "string" || payload.access_token.length === 0) {
+    if (typeof payload.user?.id === "string" && payload.user.id.length > 0) {
+      throw new AuthRequestError(
+        "Account created. Check your email for the confirmation link, then sign in.",
+        response.status,
+        "EMAIL_CONFIRMATION_REQUIRED",
+      );
+    }
+    throw new AuthRequestError("Authentication returned an incomplete session.", response.status, "INVALID_AUTH_RESPONSE");
+  }
+  if (typeof payload.user?.id !== "string" || payload.user.id.length === 0) {
     throw new AuthRequestError("Authentication returned an incomplete session.", response.status, "INVALID_AUTH_RESPONSE");
   }
 
