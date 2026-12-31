@@ -15,7 +15,7 @@ export function createHandshakeGuard(
     }
 
     const address = remoteAddress.trim();
-    if (!address || !limiter.consume(`handshake:${address}`, 20, 60_000)) {
+    if (!address || !limiter.consume(`handshake:${address}`, 60, 60_000)) {
       return "HANDSHAKE_RATE_LIMITED";
     }
 
