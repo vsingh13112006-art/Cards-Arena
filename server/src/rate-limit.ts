@@ -11,6 +11,15 @@ export class SlidingWindowRateLimiter {
 
     const current = this.now();
     const cutoff = current - windowMs;
+
+    if (!this.events.has(key) && this.events.size >= 10_000) {
+      for (const [storedKey, timestamps] of this.events) {
+        if (timestamps.length === 0 || timestamps[timestamps.length - 1] <= current - 60_000) {
+          this.events.delete(storedKey);
+        }
+      }
+      if (this.events.size >= 10_000) return false;
+    }
     const recent = (this.events.get(key) ?? []).filter((timestamp) => timestamp > cutoff);
 
     if (recent.length >= limit) {
@@ -21,15 +30,6 @@ export class SlidingWindowRateLimiter {
     recent.push(current);
     this.events.set(key, recent);
 
-    // Bound memory if a large number of distinct keys are seen.
-    if (this.events.size > 10_000) {
-      for (const [storedKey, timestamps] of this.events) {
-        if (timestamps.length === 0 || timestamps[timestamps.length - 1] <= current - 60_000) {
-          this.events.delete(storedKey);
-        }
-        if (this.events.size <= 8_000) break;
-      }
-    }
     return true;
   }
 }
