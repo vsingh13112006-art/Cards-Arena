@@ -174,6 +174,7 @@ io.on("connection", async (socket) => {
         else memoryRooms.getForUser(room.code, userId);
       });
       io.to(room.code).emit("room:updated", room);
+      await publishPresence(room);
       return room;
     });
   });
