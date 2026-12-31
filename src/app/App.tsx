@@ -454,11 +454,11 @@ export function App() {
             <div><h3>{game.phase === 'complete' ? 'Hand settled' : myTurn ? 'Your turn' : 'Waiting for your turn'}</h3><p className="muted tiny">{game.phase === 'complete' ? `Winner: ${game.result?.winners.map((id) => game.players.find((player) => player.id === id)?.name ?? `Seat ${id + 1}`).join(', ')} · ${game.result?.pot ?? 0} chips` : myTurn ? `Choose an action. The server validates every move.${turnSecondsRemaining !== null ? ` · ${turnSecondsRemaining}s remaining` : ''}` : `Seat ${game.turnPlayerId + 1} is playing.`}</p></div>
             {game.phase === 'betting' && <div className="actions">
               {legal?.canView && <button disabled={!connected || busy} onClick={() => void sendAction({ type: 'view' })}>View cards</button>}
-              {legal?.canPack && <button disabled={busy} onClick={() => void sendAction({ type: 'pack' })}>Pack</button>}
-              {legal?.canChaal && <button className="primary" disabled={busy} onClick={() => void sendAction({ type: 'chaal' })}>Chaal</button>}
-              {legal?.canRaise && legal.nextRaiseStake !== null && <button disabled={busy} onClick={() => void sendAction({ type: 'raise', toBlindStake: legal.nextRaiseStake! })}>Raise to {legal.nextRaiseStake}</button>}
-              {legal?.canShow && <button disabled={busy} onClick={() => void sendAction({ type: 'show' })}>Show</button>}
-              {legal?.sideshowTargets.map((target) => <button key={target} disabled={busy} onClick={() => void sendAction({ type: 'sideshow', targetPlayerId: target })}>Sideshow · Seat {target + 1}</button>)}
+              {legal?.canPack && <button disabled={!connected || busy} onClick={() => void sendAction({ type: 'pack' })}>Pack</button>}
+              {legal?.canChaal && <button className="primary" disabled={!connected || busy} onClick={() => void sendAction({ type: 'chaal' })}>Chaal</button>}
+              {legal?.canRaise && legal.nextRaiseStake !== null && <button disabled={!connected || busy} onClick={() => void sendAction({ type: 'raise', toBlindStake: legal.nextRaiseStake! })}>Raise to {legal.nextRaiseStake}</button>}
+              {legal?.canShow && <button disabled={!connected || busy} onClick={() => void sendAction({ type: 'show' })}>Show</button>}
+              {legal?.sideshowTargets.map((target) => <button key={target} disabled={!connected || busy} onClick={() => void sendAction({ type: 'sideshow', targetPlayerId: target })}>Sideshow · Seat {target + 1}</button>)}
               {!myTurn && <button disabled>Waiting…</button>}
             </div>}
             {game.phase === 'complete' && <button disabled={!connected} onClick={leaveRoom}>Return to lobby</button>}
