@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { applyBettingAction, createBettingState, PROPOSED_BETTING_RULES, type BettingAction } from "../../src/game/betting-state.js";
+import { applyBettingAction, createBettingState, legalBettingActions, PROPOSED_BETTING_RULES, type BettingAction } from "../../src/game/betting-state.js";
 import { deal } from "../../src/game/deal.js";
 import { projectGameState } from "./game-session.js";
 
@@ -118,4 +118,25 @@ test("private projections remain isolated after a player folds", () => {
   assert.deepEqual(view.players[1].cards, hands[1]);
   assert.equal(view.players[0].cards, null);
   assert.equal(view.players[2].cards, null);
+});
+
+
+test("legal actions expose the exact next configured raise amount", () => {
+  const members = [{ user_id: "user-a", seat: 0 }, { user_id: "user-b", seat: 1 }];
+  const hands = deal(2);
+  const state = createBettingState(members.map((member, index) => ({
+    id: member.seat, name: `Player ${index + 1}`, chips: 5_000, cards: hands[index],
+    mode: "blind" as const, status: "active" as const,
+  })), 0, { ...PROPOSED_BETTING_RULES, minRaiseIncrement: 25 });
+  const legal = legalBettingActions(state);
+  assert.equal(legal.canRaise, true);
+  assert.equal(legal.nextRaiseStake, 35);
+
+  const unaffordable = createBettingState(members.map((member, index) => ({
+    id: member.seat, name: `Player ${index + 1}`, chips: member.seat === 0 ? 30 : 5_000,
+    cards: hands[index], mode: "blind" as const, status: "active" as const,
+  })), 0, { ...PROPOSED_BETTING_RULES, minRaiseIncrement: 25 });
+  const blocked = legalBettingActions(unaffordable);
+  assert.equal(blocked.canRaise, false);
+  assert.equal(blocked.nextRaiseStake, null);
 });
