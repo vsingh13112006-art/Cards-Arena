@@ -13,6 +13,7 @@ import { createObservabilitySnapshot, isPoolUnderPressure } from "./observabilit
 import { createSocketAuthMiddleware } from "./socket-auth.js";
 import { registerGameSocketHandlers } from "./socket-game-handlers.js";
 import { joinSocketRoomIfMember, removeUserFromSocketRoom } from "./socket-room-membership.js";
+import { broadcastRoomPresence } from "./room-presence.js";
 
 if (env.NODE_ENV === "production" &&
     (!env.DATABASE_URL || !env.SUPABASE_URL || !env.SUPABASE_PUBLISHABLE_KEY)) {
@@ -131,6 +132,7 @@ timeoutSweep.unref();
 void sweepExpiredTurns();
 
 const socketRateLimiter = new SlidingWindowRateLimiter();
+async function publishPresence(room: import("./room-manager.js").PublicRoom): Promise<void> { await broadcastRoomPresence(io, room); }
 
 io.on("connection", (socket) => {
   const userId = socket.data.userId as string;
@@ -156,6 +158,7 @@ io.on("connection", (socket) => {
         else memoryRooms.getForUser(room.code, userId);
       });
       io.to(room.code).emit("room:updated", room);
+      await publishPresence(room);
       return room;
     });
   });
@@ -184,6 +187,7 @@ io.on("connection", (socket) => {
       const normalizedCode = code.trim().toUpperCase();
       removeUserFromSocketRoom(io, userId, normalizedCode);
       io.to(normalizedCode).emit("room:updated", room);
+      if (room) await publishPresence(room);
       return { left: true, room };
     });
   });
@@ -203,14 +207,22 @@ io.on("connection", (socket) => {
   });
 
 
-  if (rooms && games) {
-    registerGameSocketHandlers(socket, { io, rooms, games, userId });
-  }
-
+  const subscribedRoomCodes = new Set<string>();
+  socket.on("disconnecting", () => {
+    for (const code of socket.rooms) if (/^[A-HJ-NP-Z2-9]{6}$/.test(code)) subscribedRoomCodes.add(code);
+  });
+  if (rooms && games) registerGameSocketHandlers(socket, { io, rooms, games, userId });
   socket.on("disconnect", () => {
-    if (rooms) return;
+    if (rooms) {
+      for (const code of subscribedRoomCodes) {
+        void rooms.getForUser(code, userId).then(publishPresence).catch((error) => {
+          if (!(error instanceof RoomError && error.code === "NOT_ROOM_MEMBER")) app.log.warn({ err: error, roomCode: code }, "Could not publish room presence after disconnect");
+        });
+      }
+      return;
+    }
     for (const { code, room } of memoryRooms.leaveBySocket(socket.id)) {
-      if (room) io.to(code).emit("room:updated", room);
+      if (room) { io.to(code).emit("room:updated", room); void publishPresence(room); }
     }
   });
 });
