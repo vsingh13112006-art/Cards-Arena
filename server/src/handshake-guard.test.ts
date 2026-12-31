@@ -31,7 +31,7 @@ test("limits repeated handshakes from one remote address", () => {
     new SlidingWindowRateLimiter(() => now),
   );
 
-  for (let index = 0; index < 20; index += 1) {
+  for (let index = 0; index < 60; index += 1) {
     assert.equal(guard("https://cards-arena-henna.vercel.app", "192.0.2.1"), null);
   }
   assert.equal(
