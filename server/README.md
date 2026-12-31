@@ -84,3 +84,17 @@ Run it with the normal server test command and `CARDS_ARENA_TEST_DATABASE_URL` c
 - Socket payloads are capped at 16 KiB. Oversized packets are rejected by Socket.IO before application handlers.
 - A rejected event receives a Socket.IO middleware error with code `RATE_LIMITED`; clients should surface a calm retry message rather than retrying in a tight loop.
 - The in-memory limiter caps tracked keys at 10,000 and fails closed for new keys when the cap is reached and no expired entries can be pruned. This is a per-process safeguard, not a substitute for edge-level connection and IP limits.
+
+## Socket.IO integration tests
+
+The server test suite includes real Socket.IO client/server handshake tests using the
+development-only `socket.io-client` dependency. These exercise the same extracted
+authentication middleware used by the production server and verify:
+
+- successful token verification and assignment of the verified user ID;
+- rejection of browser origins outside the configured allowlist;
+- rejection of invalid access tokens;
+- origin-less native-style connections still requiring token authentication.
+
+Run them with `npm test` from the `server` directory. The tests bind to an ephemeral
+loopback port and do not require Supabase credentials or an external network service.
