@@ -1,15 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { CardView } from '../components/CardView';
 import type { PublicRoom, PlayerGameView, ServerAck } from '../shared/protocol';
-
-type AuthSession = {
-  access_token: string;
-  refresh_token?: string;
-  expires_in?: number;
-  expires_at?: number;
-  token_type?: string;
-  user: { id: string; email?: string };
-};
+import { authRequest, isRefreshCredentialRejected, refreshAuthSession, type AuthSession } from '../auth/session';
 
 type Room = PublicRoom;
 type GameView = PlayerGameView;
@@ -44,40 +36,6 @@ function readSession(): AuthSession | null {
   } catch {
     return null;
   }
-}
-
-async function authRequest(path: string, body: Record<string, string>): Promise<AuthSession> {
-  const response = await fetch(`${SUPABASE_URL}/auth/v1/${path}`, {
-    method: 'POST',
-    headers: {
-      apikey: SUPABASE_KEY,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify(body),
-  });
-  const payload = await response.json().catch(() => ({})) as Record<string, any>;
-  if (!response.ok) {
-    throw new Error(payload.msg || payload.message || payload.error_description || payload.error || 'Authentication failed');
-  }
-  if (!payload.access_token || !payload.user?.id) {
-    throw new Error('Account created. Check your email for the confirmation link, then sign in.');
-  }
-  const session = payload as AuthSession;
-  if (!session.expires_at && typeof session.expires_in === 'number') {
-    session.expires_at = Math.floor(Date.now() / 1000) + session.expires_in;
-  }
-  return session;
-}
-
-async function refreshAuthSession(current: AuthSession): Promise<AuthSession> {
-  if (!current.refresh_token) throw new Error('SESSION_REFRESH_UNAVAILABLE');
-  const refreshed = await authRequest('token?grant_type=refresh_token', {
-    refresh_token: current.refresh_token,
-  });
-  if (refreshed.user.id !== current.user.id) {
-    throw new Error('SESSION_USER_MISMATCH');
-  }
-  return refreshed;
 }
 
 function emitAck<T>(socket: SocketLike, event: string, payload: unknown): Promise<Ack<T>> {
@@ -138,18 +96,13 @@ export function App() {
     };
     const rotate = async () => {
       try {
-        const next = await refreshAuthSession(session);
+        const next = await refreshAuthSession(session, SUPABASE_URL, SUPABASE_KEY);
         if (cancelled) return;
         sessionStorage.setItem(SESSION_KEY, JSON.stringify(next));
         setSession(next);
       } catch (cause) {
         if (cancelled) return;
-        const message = cause instanceof Error ? cause.message : 'SESSION_REFRESH_FAILED';
-        if (
-          message === 'SESSION_REFRESH_UNAVAILABLE' ||
-          message === 'SESSION_USER_MISMATCH' ||
-          /invalid_grant|invalid.*refresh token|refresh token.*(invalid|not found|already used)|session_not_found/i.test(message)
-        ) {
+        if (isRefreshCredentialRejected(cause)) {
           sessionStorage.removeItem(SESSION_KEY);
           sessionStorage.removeItem(ROOM_KEY);
           roomCodeRef.current = null;
@@ -252,7 +205,7 @@ export function App() {
     }
     setBusy(true);
     try {
-      const next = await authRequest(isSignup ? 'signup' : 'token?grant_type=password', {
+      const next = await authRequest(SUPABASE_URL, SUPABASE_KEY, isSignup ? 'signup' : 'token?grant_type=password', {
         email: email.trim(),
         password,
       });
