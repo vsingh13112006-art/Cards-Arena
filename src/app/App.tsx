@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { CardView } from '../components/CardView';
-import type { PublicRoom, PlayerGameView } from '../shared/protocol';
+import type { PublicRoom, PlayerGameView, RoomPresence } from '../shared/protocol';
 import { authRequest, isRefreshCredentialRejected, refreshAuthSession, type AuthSession } from '../auth/session';
 import { emitAckWithTimeout, shouldClearStoredRoom } from '../realtime/socket-recovery';
 
@@ -70,6 +70,7 @@ export function App() {
   const [busy, setBusy] = useState(false);
   const [connected, setConnected] = useState(false);
   const [room, setRoom] = useState<Room | null>(null);
+  const [onlineUserIds, setOnlineUserIds] = useState<string[]>([]);
   const [game, setGame] = useState<GameView | null>(null);
   const [inviteCode, setInviteCode] = useState('');
   const [notice, setNotice] = useState('');
@@ -106,6 +107,7 @@ export function App() {
           sessionStorage.removeItem(SESSION_KEY);
           setSession(null);
           setRoom(null);
+          setOnlineUserIds([]);
           setGame(null);
           setError('Your sign-in session expired. Please sign in again.');
           return;
@@ -221,6 +223,11 @@ export function App() {
         }
       }
     };
+    const onRoomPresence = (presence: RoomPresence) => {
+      if (presence?.roomCode === roomCodeRef.current && Array.isArray(presence.onlineUserIds)) {
+        setOnlineUserIds(presence.onlineUserIds.filter((id): id is string => typeof id === 'string'));
+      }
+    };
     const onGameUpdated = (updated: GameView) => {
       if (updated?.roomCode === roomCodeRef.current) {
         setGame((current) => current && current.roomCode === updated.roomCode && current.version > updated.version
@@ -233,6 +240,7 @@ export function App() {
     socket.on('disconnect', onDisconnect);
     socket.on('connect_error', onConnectError);
     socket.on('room:updated', onRoomUpdated);
+    socket.on('room:presence', onRoomPresence);
     socket.on('game:updated', onGameUpdated);
 
     return () => {
@@ -240,6 +248,7 @@ export function App() {
       socket.off('disconnect', onDisconnect);
       socket.off('connect_error', onConnectError);
       socket.off('room:updated', onRoomUpdated);
+      socket.off('room:presence', onRoomPresence);
       socket.off('game:updated', onGameUpdated);
       clearTimeout(recoveryTimer);
       socket.disconnect();
@@ -290,6 +299,7 @@ export function App() {
     roomCodeRef.current = result.data.code;
     sessionStorage.setItem(ROOM_KEY, result.data.code);
     setRoom(result.data);
+    setOnlineUserIds([session.user.id]);
     setGame(null);
     setNotice(event === 'room:create' ? 'Room created. Share the code with your friends.' : 'You joined the room.');
   }
@@ -359,6 +369,7 @@ export function App() {
     roomCodeRef.current = null;
     sessionStorage.removeItem(ROOM_KEY);
     setRoom(null);
+    setOnlineUserIds([]);
     setGame(null);
     setNotice('');
   }
@@ -371,6 +382,7 @@ export function App() {
     roomCodeRef.current = sessionStorage.getItem(ROOM_KEY);
     setSession(null);
     setRoom(null);
+    setOnlineUserIds([]);
     setGame(null);
     setConnected(false);
     setError('');
@@ -434,7 +446,7 @@ export function App() {
         <section className="lobby-card">
           <div className="room-heading"><div><p className="eyebrow">ROOM INVITE CODE</p><h2 className="room-code">{room.code}</h2><p className="muted tiny">Share this code with up to {room.maxPlayers - 1} friends.</p></div><button onClick={() => void navigator.clipboard.writeText(room.code).then(() => setNotice('Invite code copied.')).catch(() => setError('Clipboard access was blocked.'))}>Copy code</button></div>
           <div className="room-players">
-            {room.players.map((player) => <div className="room-player" key={player.userId}><span className="avatar">{player.seat + 1}</span><div><b>{player.userId === room.hostUserId ? 'Host' : `Player ${player.seat + 1}`}</b><small>Seat {player.seat + 1}{player.userId === session.user.id ? ' · You' : ''}</small></div></div>)}
+            {room.players.map((player) => <div className="room-player" key={player.userId}><span className="avatar">{player.seat + 1}</span><div><b>{player.userId === room.hostUserId ? 'Host' : `Player ${player.seat + 1}`}</b><small>Seat {player.seat + 1}{player.userId === session.user.id ? ' · You' : ''} · {onlineUserIds.includes(player.userId) ? 'Online' : 'Offline'}</small></div></div>)}
             {Array.from({ length: Math.max(0, room.maxPlayers - room.players.length) }, (_, index) => <div className="room-player" key={`empty-${index}`}><span className="avatar">+</span><div><b>Waiting for player</b><small>Open seat</small></div></div>)}
           </div>
           {isHost ? <button className="primary" disabled={!connected || busy || room.players.length < 2} onClick={() => void startGame()}>Start game</button> : <p className="muted">Waiting for the host to start the game…</p>}
