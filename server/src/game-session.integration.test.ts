@@ -11,20 +11,20 @@ test("PostgreSQL game-session concurrency, idempotency, authorization and settle
 }, async (t) => {
   if (!databaseUrl) return;
   const admin = new Pool({ connectionString: databaseUrl, max: 2 });
-  const schema = \`cards_arena_test_\${randomUUID().replaceAll("-", "")}\`;
-  await admin.query(\`CREATE SCHEMA "\${schema}"\`);
+  const schema = `cards_arena_test_${randomUUID().replaceAll("-", "")}`;
+  await admin.query(`CREATE SCHEMA "${schema}"`);
   const pool = new Pool({
     connectionString: databaseUrl,
     max: 8,
-    options: \`-c search_path=\${schema}\`,
+    options: `-c search_path=${schema}`,
   });
   t.after(async () => {
     await pool.end();
-    await admin.query(\`DROP SCHEMA IF EXISTS "\${schema}" CASCADE\`);
+    await admin.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
     await admin.end();
   });
 
-  await pool.query(\`
+  await pool.query(`
     CREATE TABLE game_rooms (
       code varchar(6) PRIMARY KEY,
       host_user_id text NOT NULL,
@@ -54,7 +54,7 @@ test("PostgreSQL game-session concurrency, idempotency, authorization and settle
       projection jsonb NOT NULL,
       PRIMARY KEY (room_code, user_id, idempotency_key)
     );
-  \`);
+  `);
 
   const repository = new GameSessionRepository(pool);
   async function startRoom(code: string) {

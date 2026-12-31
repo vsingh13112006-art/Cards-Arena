@@ -63,7 +63,7 @@ test("chip conservation holds through view, betting, raise, fold and settlement"
   const hands = deal(3);
   let state = createBettingState(members.map((member, index) => ({
     id: member.seat,
-    name: \`Player \${member.seat + 1}\`,
+    name: `Player ${member.seat + 1}`,
     chips: 5_000,
     cards: hands[index],
     mode: "blind" as const,
@@ -91,7 +91,7 @@ test("stale and out-of-turn actions are rejected without changing state", () => 
   const members = [{ user_id: "user-a", seat: 0 }, { user_id: "user-b", seat: 1 }];
   const hands = deal(2);
   const state = createBettingState(members.map((member, index) => ({
-    id: member.seat, name: \`Player \${index + 1}\`, chips: 5_000, cards: hands[index],
+    id: member.seat, name: `Player ${index + 1}`, chips: 5_000, cards: hands[index],
     mode: "blind" as const, status: "active" as const,
   })), 0, { ...PROPOSED_BETTING_RULES });
   const changed = applyBettingAction(state, 0, { type: "view" }, state.version);
@@ -110,7 +110,7 @@ test("private projections remain isolated after a player folds", () => {
   ];
   const hands = deal(3);
   const state = createBettingState(members.map((member, index) => ({
-    id: member.seat, name: \`Player \${member.seat + 1}\`, chips: 5_000, cards: hands[index],
+    id: member.seat, name: `Player ${member.seat + 1}`, chips: 5_000, cards: hands[index],
     mode: "blind" as const, status: "active" as const,
   })), 0, { ...PROPOSED_BETTING_RULES });
   const folded = applyBettingAction(state, 0, { type: "pack" }, state.version);
