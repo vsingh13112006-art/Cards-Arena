@@ -103,8 +103,6 @@ export function App() {
         if (cancelled) return;
         if (isRefreshCredentialRejected(cause)) {
           sessionStorage.removeItem(SESSION_KEY);
-          sessionStorage.removeItem(ROOM_KEY);
-          roomCodeRef.current = null;
           setSession(null);
           setRoom(null);
           setGame(null);
@@ -146,6 +144,7 @@ export function App() {
 
     let recoveryAttempt = 0;
     let hasConnectedBefore = false;
+    let recoveryTimer: ReturnType<typeof setTimeout> | undefined;
     const onConnect = async () => {
       const attempt = ++recoveryAttempt;
       const isReconnect = hasConnectedBefore;
@@ -169,7 +168,11 @@ export function App() {
           setGame(null);
           setNotice(messageFor(roomResult.error));
         } else {
-          setNotice('Could not restore the table yet. Your membership is preserved; the client will retry after reconnecting.');
+          setNotice('Could not restore the table yet. Your membership is preserved; retrying shortly…');
+          clearTimeout(recoveryTimer);
+          recoveryTimer = setTimeout(() => {
+            if (socket.connected) void onConnect();
+          }, 3_000);
         }
         return;
       }
@@ -185,11 +188,16 @@ export function App() {
         setGame(null);
         setNotice('');
       } else {
-        setNotice('Room restored, but the latest game state could not be loaded. It will be retried on the next connection.');
+        setNotice('Room restored, but the latest game state could not be loaded. Retrying shortly…');
+        clearTimeout(recoveryTimer);
+        recoveryTimer = setTimeout(() => {
+          if (socket.connected) void onConnect();
+        }, 3_000);
       }
     };
     const onDisconnect = () => {
       recoveryAttempt += 1;
+      clearTimeout(recoveryTimer);
       setConnected(false);
       setNotice('Connection lost. Reconnecting automatically…');
     };
@@ -232,6 +240,7 @@ export function App() {
       socket.off('connect_error', onConnectError);
       socket.off('room:updated', onRoomUpdated);
       socket.off('game:updated', onGameUpdated);
+      clearTimeout(recoveryTimer);
       socket.disconnect();
       socketRef.current = null;
     };
@@ -325,16 +334,18 @@ export function App() {
     setGame(result.data);
   }
 
-  function leaveRoom() {
+  async function leaveRoom() {
     const socket = socketRef.current;
-    if (!socket?.connected && room) {
+    if (!socket?.connected || !room) {
       setNotice('Reconnect before leaving the room so your membership can be removed safely.');
       return;
     }
-    if (socket && room) {
-      void emitAckWithTimeout(socket, 'room:leave', { code: room.code }).then((result) => {
-        if (!result.ok) setError(messageFor(result.error));
-      });
+    setBusy(true);
+    const result = await emitAckWithTimeout(socket, 'room:leave', { code: room.code });
+    setBusy(false);
+    if (!result.ok) {
+      setError(messageFor(result.error));
+      return;
     }
     roomCodeRef.current = null;
     sessionStorage.removeItem(ROOM_KEY);
@@ -346,8 +357,9 @@ export function App() {
   function signOut() {
     socketRef.current?.disconnect();
     sessionStorage.removeItem(SESSION_KEY);
-    sessionStorage.removeItem(ROOM_KEY);
-    roomCodeRef.current = null;
+    // Keep the room code: persistent membership survives a socket disconnect/sign-out.
+    // The next authenticated session must still pass the server membership check.
+    roomCodeRef.current = sessionStorage.getItem(ROOM_KEY);
     setSession(null);
     setRoom(null);
     setGame(null);
