@@ -50,3 +50,11 @@ The current round starts with 5,000 virtual chips per player. Betting defaults r
 Each turn has a persisted PostgreSQL deadline. The server sweeps expired turns every second, applies the configured timeout transition (currently provisional Pack after 30 seconds), and emits fresh private projections. The action transaction also checks the deadline, so a late click cannot bypass a timeout if the poller is delayed. Because the deadline is stored in the database, a process restart does not grant a fresh turn. The frontend displays the server-provided remaining time; the browser countdown is informational only.
 
 Host-controlled match termination is intentionally not enabled yet: the owner has not confirmed what should happen to the pot and player contributions when a host ends an active round. No chips are silently discarded or refunded under an invented policy.
+
+## Operations and shutdown
+
+- `GET /healthz` is a liveness endpoint. It confirms the process is running and reports process uptime; it does not depend on PostgreSQL, so an orchestrator can distinguish a live process from a ready service.
+- `GET /readyz` is a readiness endpoint. It returns HTTP 503 until Supabase configuration and the PostgreSQL pool are configured and a live `SELECT 1` succeeds. Database failures are logged server-side while the response exposes only a stable reason code.
+- Fastify's structured Pino logger is enabled. Authorization headers and token-shaped fields are redacted; do not log credentials, private cards, or raw auth payloads.
+- SIGINT/SIGTERM trigger one idempotent shutdown sequence: stop the turn-timeout scheduler, close Socket.IO connections, close Fastify, then end the PostgreSQL pool. Every cleanup step is attempted even if an earlier step fails; shutdown errors are logged and set a non-zero process exit code.
+- The server uses a bounded PostgreSQL pool (10 connections, 5-second connection timeout). Keep readiness probes separate from liveness probes so a temporary database outage does not cause unnecessary process restarts.
