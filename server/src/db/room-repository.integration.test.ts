@@ -80,4 +80,33 @@ test("PostgreSQL room membership serializes duplicate joins, enforces capacity a
     rooms.getForUser(created.code, "user-host"),
     (error: unknown) => error instanceof RoomError && error.code === "NOT_ROOM_MEMBER",
   );
+
+  // Socket disconnects deliberately do not delete durable membership. A host
+  // can reconnect with a fresh socket and recover the same host-owned room.
+  const reconnectRoom = await rooms.create("reconnecting-host", 3);
+  await rooms.join(reconnectRoom.code, "reconnect-guest");
+  const recoveredHostRoom = await rooms.getForUser(reconnectRoom.code, "reconnecting-host");
+  assert.equal(recoveredHostRoom.hostUserId, "reconnecting-host");
+  assert.deepEqual(recoveredHostRoom.players.map((player) => player.userId), [
+    "reconnecting-host",
+    "reconnect-guest",
+  ]);
+
+  // Concurrent departures are serialized by the parent-room row lock. The
+  // final remaining member must become host regardless of lock acquisition order.
+  const concurrentRoom = await rooms.create("concurrent-host", 3);
+  await rooms.join(concurrentRoom.code, "concurrent-guest");
+  await rooms.join(concurrentRoom.code, "concurrent-successor");
+  await Promise.all([
+    rooms.leave(concurrentRoom.code, "concurrent-host"),
+    rooms.leave(concurrentRoom.code, "concurrent-guest"),
+  ]);
+  const afterConcurrentDepartures = await rooms.getForUser(
+    concurrentRoom.code,
+    "concurrent-successor",
+  );
+  assert.equal(afterConcurrentDepartures.hostUserId, "concurrent-successor");
+  assert.deepEqual(afterConcurrentDepartures.players.map((player) => player.userId), [
+    "concurrent-successor",
+  ]);
 });
