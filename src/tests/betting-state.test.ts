@@ -102,6 +102,44 @@ describe('configurable betting state machine', () => {
     expect(settled.pot).toBe(0);
   });
 
+  it('settles the pot when Pack leaves one player and preserves total chips', () => {
+    const state = createBettingState(players(3), 1, undefined, 25);
+    const totalBefore = state.players.reduce((sum, player) => sum + player.chips, 0) + state.pot;
+    const firstFold = applyBettingAction(state, 1, { type: 'pack' }, 0);
+    expect(firstFold.phase).toBe('betting');
+    const settled = applyBettingAction(firstFold, 2, { type: 'pack' }, 1);
+    const totalAfter = settled.players.reduce((sum, player) => sum + player.chips, 0) + settled.pot;
+
+    expect(settled.phase).toBe('complete');
+    expect(settled.version).toBe(2);
+    expect(settled.result).toEqual({ winners: [3], reason: 'last-player-standing', pot: 25 });
+    expect(settled.players[2].chips).toBe(1_025);
+    expect(settled.players[0].status).toBe('folded');
+    expect(settled.players[1].status).toBe('folded');
+    expect(settled.pot).toBe(0);
+    expect(totalAfter).toBe(totalBefore);
+  });
+
+  it('splits an exact showdown tie without creating or destroying chips', () => {
+    const tied = players(2);
+    tied[1].cards = [
+      { rank: 14, suit: '♣' },
+      { rank: 12, suit: '♦' },
+      { rank: 9, suit: '♣' },
+    ];
+    const state = createBettingState(tied, 1, undefined, 21);
+    const totalBefore = state.players.reduce((sum, player) => sum + player.chips, 0) + state.pot;
+    const settled = applyBettingAction(state, 1, { type: 'show' }, 0);
+    const totalAfter = settled.players.reduce((sum, player) => sum + player.chips, 0) + settled.pot;
+
+    expect(settled.result?.winners).toEqual([1, 2]);
+    expect(settled.result?.pot).toBe(21);
+    expect(settled.players.map(player => player.chips)).toEqual([1_011, 1_010]);
+    expect(settled.players.every(player => player.status === 'winner')).toBe(true);
+    expect(settled.pot).toBe(0);
+    expect(totalAfter).toBe(totalBefore);
+  });
+
   it('keeps Sideshow disabled until a cost is configured', () => {
     const state = createBettingState(players(), 1);
     expect(legalBettingActions(state).sideshowTargets).toEqual([]);
