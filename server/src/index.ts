@@ -7,6 +7,7 @@ import { RoomError, RoomManager } from "./room-manager.js";
 import { DatabaseRoomRepository } from "./db/room-repository.js";
 import { GameSessionError, GameSessionRepository } from "./game-session.js";
 import { closeInOrder } from "./shutdown.js";
+import { eventRateLimit, SlidingWindowRateLimiter } from "./rate-limit.js";
 
 if (env.NODE_ENV === "production" &&
     (!env.DATABASE_URL || !env.SUPABASE_URL || !env.SUPABASE_PUBLISHABLE_KEY)) {
@@ -22,6 +23,9 @@ const app = Fastify({
 const io = new Server(app.server, {
   cors: { origin: env.webOrigins, methods: ["GET", "POST"] },
   transports: ["websocket", "polling"],
+  maxHttpBufferSize: 16 * 1024,
+  pingTimeout: 20_000,
+  pingInterval: 25_000,
 });
 const memoryRooms = new RoomManager();
 const pool = env.DATABASE_URL
@@ -114,9 +118,23 @@ const timeoutSweep = setInterval(() => void sweepExpiredTurns(), 1_000);
 timeoutSweep.unref();
 void sweepExpiredTurns();
 
+const socketRateLimiter = new SlidingWindowRateLimiter();
+
 io.on("connection", (socket) => {
   const userId = socket.data.userId as string;
   void socket.join(`user:${userId}`);
+
+  // Packet middleware runs before event handlers; limits are shared per user.
+  socket.use(([event], next) => {
+    const eventName = typeof event === "string" ? event : "invalid:event";
+    const policy = eventRateLimit(eventName);
+    if (!socketRateLimiter.consume(userId + ":" + eventName, policy.limit, policy.windowMs)) {
+      app.log.warn({ userId, event: eventName }, "Socket event rate limit exceeded");
+      next(new Error("RATE_LIMITED"));
+      return;
+    }
+    next();
+  });
 
   socket.on("room:create", (payload: unknown, callback?: unknown) => {
     void ack(callback, async () => {
