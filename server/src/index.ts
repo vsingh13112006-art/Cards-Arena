@@ -12,7 +12,7 @@ import { createSocketRateLimitMiddleware } from "./socket-rate-limit.js";
 import { createObservabilitySnapshot, isPoolUnderPressure } from "./observability.js";
 import { createSocketAuthMiddleware } from "./socket-auth.js";
 import { registerGameSocketHandlers } from "./socket-game-handlers.js";
-import { removeUserFromSocketRoom } from "./socket-room-membership.js";
+import { joinSocketRoomIfMember, removeUserFromSocketRoom } from "./socket-room-membership.js";
 
 if (env.NODE_ENV === "production" &&
     (!env.DATABASE_URL || !env.SUPABASE_URL || !env.SUPABASE_PUBLISHABLE_KEY)) {
@@ -151,7 +151,10 @@ io.on("connection", (socket) => {
       const room = rooms
         ? await rooms.create(userId, maxPlayers)
         : memoryRooms.create(userId, socket.id, maxPlayers);
-      await socket.join(room.code);
+      await joinSocketRoomIfMember(socket, room.code, async () => {
+        if (rooms) await rooms.getForUser(room.code, userId);
+        else memoryRooms.getForUser(room.code, userId);
+      });
       io.to(room.code).emit("room:updated", room);
       return room;
     });
@@ -163,7 +166,10 @@ io.on("connection", (socket) => {
       const room = rooms
         ? await rooms.join(code, userId)
         : memoryRooms.join(code, userId, socket.id);
-      await socket.join(room.code);
+      await joinSocketRoomIfMember(socket, room.code, async () => {
+        if (rooms) await rooms.getForUser(room.code, userId);
+        else memoryRooms.getForUser(room.code, userId);
+      });
       io.to(room.code).emit("room:updated", room);
       return room;
     });
@@ -188,7 +194,10 @@ io.on("connection", (socket) => {
       const room = rooms
         ? await rooms.getForUser(code, userId)
         : memoryRooms.getForUser(code, userId);
-      await socket.join(room.code);
+      await joinSocketRoomIfMember(socket, room.code, async () => {
+        if (rooms) await rooms.getForUser(room.code, userId);
+        else memoryRooms.getForUser(room.code, userId);
+      });
       return room;
     });
   });
