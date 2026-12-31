@@ -19,10 +19,10 @@ export class GameSessionError extends Error {
 
 export type { PlayerGameView } from "../../src/shared/protocol.js";
 
-type SessionRow = { room_code: string; state: BettingState; version: number };
+type SessionRow = { room_code: string; state: BettingState; version: number; turn_deadline_at: Date | null };
 type MemberRow = { user_id: string; seat: number };
 
-export function projectGameState(roomCode: string, state: BettingState, userId: string, members: MemberRow[]): PlayerGameView {
+export function projectGameState(roomCode: string, state: BettingState, userId: string, members: MemberRow[], turnDeadlineAt: Date | null = null): PlayerGameView {
   const own = members.find((member) => member.user_id === userId);
   if (!own) throw new GameSessionError("NOT_ROOM_MEMBER");
   const player = state.players.find((candidate) => candidate.id === own.seat);
@@ -36,6 +36,7 @@ export function projectGameState(roomCode: string, state: BettingState, userId: 
     currentBlindStake: state.currentBlindStake,
     turnPlayerId: state.turnPlayerId,
     raiseCount: state.raiseCount,
+    turnDeadlineAt: turnDeadlineAt?.getTime() ?? null,
     players: state.players.map((candidate) => ({
       id: candidate.id,
       name: candidate.name,
@@ -86,14 +87,14 @@ export class GameSessionRepository {
       }));
       const state = createBettingState(players, members[0].seat, { ...PROPOSED_BETTING_RULES });
       await client.query(
-        "INSERT INTO game_sessions (room_code, phase, version, state) VALUES ($1, 'betting', $2, $3::jsonb)",
-        [roomCode, state.version, JSON.stringify(state)],
+        "INSERT INTO game_sessions (room_code, phase, version, state, turn_deadline_at) VALUES ($1, 'betting', $2, $3::jsonb, $4)",
+        [roomCode, state.version, JSON.stringify(state), new Date(Date.now() + state.rules.turnTimeoutSeconds * 1_000)],
       );
       await client.query(
         "UPDATE game_rooms SET status = 'in_progress', version = version + 1, updated_at = now() WHERE code = $1",
         [roomCode],
       );
-      return projectGameState(roomCode, state, userId, members);
+      return projectGameState(roomCode, state, userId, members, new Date(Date.now() + state.rules.turnTimeoutSeconds * 1_000));
     });
   }
 
@@ -110,10 +111,10 @@ export class GameSessionRepository {
         throw new GameSessionError("NOT_ROOM_MEMBER");
       }
       const result = await client.query<SessionRow>(
-        "SELECT room_code, state, version FROM game_sessions WHERE room_code = $1", [roomCode],
+        "SELECT room_code, state, version, turn_deadline_at FROM game_sessions WHERE room_code = $1", [roomCode],
       );
       if (!result.rows[0]) throw new GameSessionError("GAME_NOT_STARTED");
-      return projectGameState(roomCode, result.rows[0].state, userId, members);
+      return projectGameState(roomCode, result.rows[0].state, userId, members, result.rows[0].turn_deadline_at);
     });
   }
 
@@ -152,7 +153,7 @@ export class GameSessionRepository {
       if (room.rows[0].status !== "in_progress") throw new GameSessionError("GAME_NOT_STARTED");
 
       const locked = await client.query<SessionRow>(
-        "SELECT room_code, state, version FROM game_sessions WHERE room_code = $1 FOR UPDATE", [roomCode],
+        "SELECT room_code, state, version, turn_deadline_at FROM game_sessions WHERE room_code = $1 FOR UPDATE", [roomCode],
       );
       if (!locked.rows[0]) throw new GameSessionError("GAME_NOT_STARTED");
       const retry = await client.query<{ action: BettingAction; projection: PlayerGameView }>(
@@ -165,6 +166,23 @@ export class GameSessionRepository {
       }
       if (locked.rows[0].version !== expectedVersion) throw new GameSessionError("STALE_GAME_VERSION");
 
+      // A late action cannot beat an expired turn merely because the poller
+      // has not run yet. The transaction lock decides the action/timeout race.
+      if (locked.rows[0].turn_deadline_at && locked.rows[0].turn_deadline_at.getTime() <= Date.now()) {
+        const timedOut = applyTurnTimeout(locked.rows[0].state, locked.rows[0].version);
+        const deadline = timedOut.phase === "betting"
+          ? new Date(Date.now() + timedOut.rules.turnTimeoutSeconds * 1_000)
+          : null;
+        await client.query(
+          "UPDATE game_sessions SET phase = $2, version = $3, state = $4::jsonb, turn_deadline_at = $5, updated_at = now() WHERE room_code = $1",
+          [roomCode, timedOut.phase, timedOut.version, JSON.stringify(timedOut), deadline],
+        );
+        if (timedOut.phase === "complete") {
+          await client.query("UPDATE game_rooms SET status = 'finished', version = version + 1, updated_at = now() WHERE code = $1", [roomCode]);
+        }
+        return projectGameState(roomCode, timedOut, userId, members, deadline);
+      }
+
       let next: BettingState;
       try {
         next = applyBettingAction(locked.rows[0].state, member.seat, action, expectedVersion);
@@ -173,8 +191,8 @@ export class GameSessionRepository {
           ? "STALE_GAME_VERSION" : "ILLEGAL_ACTION");
       }
       await client.query(
-        "UPDATE game_sessions SET phase = $2, version = $3, state = $4::jsonb, updated_at = now() WHERE room_code = $1",
-        [roomCode, next.phase, next.version, JSON.stringify(next)],
+        "UPDATE game_sessions SET phase = $2, version = $3, state = $4::jsonb, turn_deadline_at = $5, updated_at = now() WHERE room_code = $1",
+        [roomCode, next.phase, next.version, JSON.stringify(next), next.phase === "betting" ? new Date(Date.now() + next.rules.turnTimeoutSeconds * 1_000) : null],
       );
       if (next.phase === "complete") {
         await client.query(
@@ -182,13 +200,53 @@ export class GameSessionRepository {
           [roomCode],
         );
       }
-      const projection = projectGameState(roomCode, next, userId, members);
+      const nextDeadline = next.phase === "betting" ? new Date(Date.now() + next.rules.turnTimeoutSeconds * 1_000) : null;
+      const projection = projectGameState(roomCode, next, userId, members, nextDeadline);
       await client.query(
         "INSERT INTO game_action_receipts (room_code, user_id, idempotency_key, action, projection) VALUES ($1, $2, $3, $4::jsonb, $5::jsonb)",
         [roomCode, userId, idempotencyKey, JSON.stringify(action), JSON.stringify(projection)],
       );
       return projection;
     });
+  }
+
+  /**
+   * Applies persisted deadlines using the same room -> session lock order as
+   * player actions. Expired rows survive process restarts in Postgres.
+   */
+  async expireDueTurns(limit = 50, now = new Date()): Promise<Array<{ roomCode: string; views: PlayerGameView[] }>> {
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 500) throw new GameSessionError("INVALID_TIMEOUT_BATCH");
+    const due = await this.pool.query<{ room_code: string }>(
+      "SELECT room_code FROM game_sessions WHERE phase = 'betting' AND turn_deadline_at <= $1 ORDER BY turn_deadline_at LIMIT $2",
+      [now, limit],
+    );
+    const expired: Array<{ roomCode: string; views: PlayerGameView[] }> = [];
+    for (const { room_code: roomCode } of due.rows) {
+      const views = await this.transaction(async (client) => {
+        const room = await client.query<{ status: string }>(
+          "SELECT status FROM game_rooms WHERE code = $1 FOR UPDATE", [roomCode],
+        );
+        if (!room.rows[0] || room.rows[0].status !== "in_progress") return [];
+        const locked = await client.query<SessionRow>(
+          "SELECT room_code, state, version, turn_deadline_at FROM game_sessions WHERE room_code = $1 FOR UPDATE", [roomCode],
+        );
+        const session = locked.rows[0];
+        if (!session || session.state.phase !== "betting" || !session.turn_deadline_at || session.turn_deadline_at.getTime() > now.getTime()) return [];
+        const members = await this.members(client, roomCode);
+        const next = applyTurnTimeout(session.state, session.version);
+        const deadline = next.phase === "betting" ? new Date(now.getTime() + next.rules.turnTimeoutSeconds * 1_000) : null;
+        await client.query(
+          "UPDATE game_sessions SET phase = $2, version = $3, state = $4::jsonb, turn_deadline_at = $5, updated_at = now() WHERE room_code = $1",
+          [roomCode, next.phase, next.version, JSON.stringify(next), deadline],
+        );
+        if (next.phase === "complete") {
+          await client.query("UPDATE game_rooms SET status = 'finished', version = version + 1, updated_at = now() WHERE code = $1", [roomCode]);
+        }
+        return members.map((member) => projectGameState(roomCode, next, member.user_id, members, deadline));
+      });
+      if (views.length) expired.push({ roomCode, views });
+    }
+    return expired;
   }
 
   private async members(client: Pool | PoolClient, roomCode: string): Promise<MemberRow[]> {
