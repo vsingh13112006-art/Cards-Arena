@@ -13,6 +13,10 @@
 | Turn timeout | 30 seconds | Timeout transition folds/packs the current player |
 | Match ending | Host-controlled | Match lifecycle policy remains outside the round betting state machine |
 
+## Table capacity
+
+A room's configured `max_players` value is the authoritative capacity at game start. The server locks the room row and validates the current member count against that value before dealing any cards. The current room product supports 2–6 seats; an over-capacity or inconsistent legacy room is rejected without creating a game session.
+
 ## Provisional development limits
 
 These are implementation placeholders, not owner-confirmed game rules:
