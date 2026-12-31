@@ -32,7 +32,7 @@ These are implementation placeholders, not owner-confirmed game rules:
 - Show is currently available when exactly two players remain active and the requester can pay the applicable stake. The engine compares active hands and settles the pot, splitting exact ties.
 - Sideshow is disabled unless a cost is configured. Once enabled, it compares the requester with the selected eligible target; on a tie, the requester loses.
 - Every action requires the expected state version and current player's identity. Stale and out-of-turn actions are rejected.
-- The timeout helper applies Pack; the realtime server still needs to schedule and enforce the actual deadline.
+- The server persists a deadline for each active turn, applies Pack when it expires, and broadcasts the new private projections. Late player actions are checked against the deadline inside the same transaction, so they cannot race ahead of a timeout. Expired deadlines remain in PostgreSQL across server restarts.
 - Betting transitions are pure in-memory functions. Persistence, transactionality, authentication, action idempotency across process restarts, and private player projections belong to the Multiplayer Backend milestone.
 
 ## Configuration contract
