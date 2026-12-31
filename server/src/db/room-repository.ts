@@ -157,7 +157,12 @@ export class DatabaseRoomRepository {
       await client.query("COMMIT");
       return result;
     } catch (error) {
-      await client.query("ROLLBACK");
+      // A failed rollback must not hide the original query/constraint error.
+      try {
+        await client.query("ROLLBACK");
+      } catch {
+        // Preserve the failure that caused the transaction to abort.
+      }
       throw error;
     } finally {
       client.release();
