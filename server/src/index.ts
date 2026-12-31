@@ -11,6 +11,7 @@ import { SlidingWindowRateLimiter } from "./rate-limit.js";
 import { createSocketRateLimitMiddleware } from "./socket-rate-limit.js";
 import { createObservabilitySnapshot, isPoolUnderPressure } from "./observability.js";
 import { createSocketAuthMiddleware } from "./socket-auth.js";
+import { registerGameSocketHandlers } from "./socket-game-handlers.js";
 
 if (env.NODE_ENV === "production" &&
     (!env.DATABASE_URL || !env.SUPABASE_URL || !env.SUPABASE_PUBLISHABLE_KEY)) {
@@ -191,44 +192,9 @@ io.on("connection", (socket) => {
   });
 
 
-  async function broadcastGame(roomCode: string): Promise<void> {
-    if (!games || !rooms) return;
-    const room = await rooms.getForUser(roomCode, userId);
-    for (const member of room.players) {
-      const view = await games.get(roomCode, member.userId);
-      io.to(`user:${member.userId}`).emit("game:updated", view);
-    }
+  if (rooms && games) {
+    registerGameSocketHandlers(socket, { io, rooms, games, userId });
   }
-
-  socket.on("game:start", (payload: unknown, callback?: unknown) => {
-    void ack(callback, async () => {
-      if (!games) throw new GameSessionError("GAME_SERVICE_UNAVAILABLE");
-      const code = getPayloadString(payload, "code").trim().toUpperCase();
-      const view = await games.start(code, userId);
-      await broadcastGame(code);
-      return view;
-    });
-  });
-
-  socket.on("game:get", (payload: unknown, callback?: unknown) => {
-    void ack(callback, async () => {
-      if (!games) throw new GameSessionError("GAME_SERVICE_UNAVAILABLE");
-      const code = getPayloadString(payload, "code").trim().toUpperCase();
-      return games.get(code, userId);
-    });
-  });
-
-  socket.on("game:action", (payload: unknown, callback?: unknown) => {
-    void ack(callback, async () => {
-      if (!games) throw new GameSessionError("GAME_SERVICE_UNAVAILABLE");
-      if (!payload || typeof payload !== "object") throw new GameSessionError("INVALID_ACTION");
-      const input = payload as Record<string, unknown>;
-      const code = getPayloadString(payload, "code").trim().toUpperCase();
-      const view = await games.act(code, userId, input.expectedVersion as number, input.idempotencyKey as string, input.action);
-      await broadcastGame(code);
-      return view;
-    });
-  });
 
   socket.on("disconnect", () => {
     if (rooms) return;
