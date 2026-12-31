@@ -59,6 +59,12 @@ Host-controlled match termination is intentionally not enabled yet: the owner ha
 - SIGINT/SIGTERM trigger one idempotent shutdown sequence: stop the turn-timeout scheduler, close Socket.IO connections, close Fastify, then end the PostgreSQL pool. Every cleanup step is attempted even if an earlier step fails; shutdown errors are logged and set a non-zero process exit code.
 - The server uses a bounded PostgreSQL pool (10 connections, 5-second connection timeout). Keep readiness probes separate from liveness probes so a temporary database outage does not cause unnecessary process restarts.
 
+## Concurrency smoke test
+
+The PostgreSQL integration suite includes a bounded database concurrency smoke test: 16 independent rooms share an 8-connection pool while the test starts rooms, fetches 32 player-specific snapshots, and commits 16 concurrent actions. It reports elapsed time for trend visibility but deliberately avoids a hard latency threshold, which would be unstable on shared CI runners. This validates repository/database concurrency, not end-to-end Socket.IO throughput or a production capacity limit.
+
+Run it with the normal server test command and `CARDS_ARENA_TEST_DATABASE_URL` configured. Use a dedicated disposable test database; the suite creates and drops an isolated schema.
+
 ## Socket abuse controls
 
 - Authenticated inbound socket events pass through per-user sliding-window limits before any event handler runs. Defaults: room creation 5/minute, room joining 10/minute, game actions 30/10 seconds, and other events 100/10 seconds.
