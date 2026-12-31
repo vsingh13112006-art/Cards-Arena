@@ -116,10 +116,16 @@ export function App() {
   const [inviteCode, setInviteCode] = useState('');
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
+  const [clock, setClock] = useState(() => Date.now());
   const socketRef = useRef<SocketLike | null>(null);
   const roomCodeRef = useRef<string | null>(sessionStorage.getItem(ROOM_KEY));
 
   const configured = Boolean(SUPABASE_URL && SUPABASE_KEY && GAME_SERVER_URL);
+
+  useEffect(() => {
+    const timer = setInterval(() => setClock(Date.now()), 250);
+    return () => clearInterval(timer);
+  }, []);
 
   // Rotate Supabase refresh tokens before access-token expiry. Retry transient
   // failures; end the local session when refresh credentials are rejected.
@@ -372,6 +378,9 @@ export function App() {
   const myPlayer = game?.players.find((player) => player.isYou);
   const myTurn = Boolean(game && game.phase === 'betting' && myPlayer?.id === game.turnPlayerId);
   const legal = myTurn ? game?.legalActions : null;
+  const turnSecondsRemaining = game?.turnDeadlineAt
+    ? Math.max(0, Math.ceil((game.turnDeadlineAt - clock) / 1_000))
+    : null;
 
   return (
     <main className="app-shell">
@@ -425,7 +434,7 @@ export function App() {
             </div>
           </div>
           <div className="action-panel">
-            <div><h3>{game.phase === 'complete' ? 'Hand settled' : myTurn ? 'Your turn' : 'Waiting for your turn'}</h3><p className="muted tiny">{game.phase === 'complete' ? `Winner: ${game.result?.winners.map((id) => game.players.find((player) => player.id === id)?.name ?? `Seat ${id + 1}`).join(', ')} · ${game.result?.pot ?? 0} chips` : myTurn ? 'Choose an action. The server validates every move.' : `Seat ${game.turnPlayerId + 1} is playing.`}</p></div>
+            <div><h3>{game.phase === 'complete' ? 'Hand settled' : myTurn ? 'Your turn' : 'Waiting for your turn'}</h3><p className="muted tiny">{game.phase === 'complete' ? `Winner: ${game.result?.winners.map((id) => game.players.find((player) => player.id === id)?.name ?? `Seat ${id + 1}`).join(', ')} · ${game.result?.pot ?? 0} chips` : myTurn ? `Choose an action. The server validates every move.${turnSecondsRemaining !== null ? ` · ${turnSecondsRemaining}s remaining` : ''}` : `Seat ${game.turnPlayerId + 1} is playing.`}</p></div>
             {game.phase === 'betting' && <div className="actions">
               {legal?.canView && <button disabled={busy} onClick={() => void sendAction({ type: 'view' })}>View cards</button>}
               {legal?.canPack && <button disabled={busy} onClick={() => void sendAction({ type: 'pack' })}>Pack</button>}
