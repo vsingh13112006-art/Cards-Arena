@@ -86,15 +86,16 @@ export class GameSessionRepository {
         status: "active" as const,
       }));
       const state = createBettingState(players, members[0].seat, { ...PROPOSED_BETTING_RULES });
+      const turnDeadlineAt = new Date(Date.now() + state.rules.turnTimeoutSeconds * 1_000);
       await client.query(
         "INSERT INTO game_sessions (room_code, phase, version, state, turn_deadline_at) VALUES ($1, 'betting', $2, $3::jsonb, $4)",
-        [roomCode, state.version, JSON.stringify(state), new Date(Date.now() + state.rules.turnTimeoutSeconds * 1_000)],
+        [roomCode, state.version, JSON.stringify(state), turnDeadlineAt],
       );
       await client.query(
         "UPDATE game_rooms SET status = 'in_progress', version = version + 1, updated_at = now() WHERE code = $1",
         [roomCode],
       );
-      return projectGameState(roomCode, state, userId, members, new Date(Date.now() + state.rules.turnTimeoutSeconds * 1_000));
+      return projectGameState(roomCode, state, userId, members, turnDeadlineAt);
     });
   }
 
@@ -190,9 +191,10 @@ export class GameSessionRepository {
         throw new GameSessionError(error instanceof Error && /Stale/.test(error.message)
           ? "STALE_GAME_VERSION" : "ILLEGAL_ACTION");
       }
+      const nextDeadline = next.phase === "betting" ? new Date(Date.now() + next.rules.turnTimeoutSeconds * 1_000) : null;
       await client.query(
         "UPDATE game_sessions SET phase = $2, version = $3, state = $4::jsonb, turn_deadline_at = $5, updated_at = now() WHERE room_code = $1",
-        [roomCode, next.phase, next.version, JSON.stringify(next), next.phase === "betting" ? new Date(Date.now() + next.rules.turnTimeoutSeconds * 1_000) : null],
+        [roomCode, next.phase, next.version, JSON.stringify(next), nextDeadline],
       );
       if (next.phase === "complete") {
         await client.query(
@@ -200,7 +202,6 @@ export class GameSessionRepository {
           [roomCode],
         );
       }
-      const nextDeadline = next.phase === "betting" ? new Date(Date.now() + next.rules.turnTimeoutSeconds * 1_000) : null;
       const projection = projectGameState(roomCode, next, userId, members, nextDeadline);
       await client.query(
         "INSERT INTO game_action_receipts (room_code, user_id, idempotency_key, action, projection) VALUES ($1, $2, $3, $4::jsonb, $5::jsonb)",
@@ -214,13 +215,13 @@ export class GameSessionRepository {
    * Applies persisted deadlines using the same room -> session lock order as
    * player actions. Expired rows survive process restarts in Postgres.
    */
-  async expireDueTurns(limit = 50, now = new Date()): Promise<Array<{ roomCode: string; views: PlayerGameView[] }>> {
+  async expireDueTurns(limit = 50, now = new Date()): Promise<Array<{ roomCode: string; recipients: Array<{ userId: string; view: PlayerGameView }> }>> {
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > 500) throw new GameSessionError("INVALID_TIMEOUT_BATCH");
     const due = await this.pool.query<{ room_code: string }>(
       "SELECT room_code FROM game_sessions WHERE phase = 'betting' AND turn_deadline_at <= $1 ORDER BY turn_deadline_at LIMIT $2",
       [now, limit],
     );
-    const expired: Array<{ roomCode: string; views: PlayerGameView[] }> = [];
+    const expired: Array<{ roomCode: string; recipients: Array<{ userId: string; view: PlayerGameView }> }> = [];
     for (const { room_code: roomCode } of due.rows) {
       const views = await this.transaction(async (client) => {
         const room = await client.query<{ status: string }>(
@@ -242,9 +243,12 @@ export class GameSessionRepository {
         if (next.phase === "complete") {
           await client.query("UPDATE game_rooms SET status = 'finished', version = version + 1, updated_at = now() WHERE code = $1", [roomCode]);
         }
-        return members.map((member) => projectGameState(roomCode, next, member.user_id, members, deadline));
+        return members.map((member) => ({
+          userId: member.user_id,
+          view: projectGameState(roomCode, next, member.user_id, members, deadline),
+        }));
       });
-      if (views.length) expired.push({ roomCode, views });
+      if (views.length) expired.push({ roomCode, recipients: views });
     }
     return expired;
   }
