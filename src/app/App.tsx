@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { CardView } from '../components/CardView';
-import type { PublicRoom, PlayerGameView, ServerAck } from '../shared/protocol';
+import type { PublicRoom, PlayerGameView } from '../shared/protocol';
 import { authRequest, isRefreshCredentialRejected, refreshAuthSession, type AuthSession } from '../auth/session';
+import { emitAckWithTimeout, shouldClearStoredRoom } from '../realtime/socket-recovery';
 
 type Room = PublicRoom;
 type GameView = PlayerGameView;
-type Ack<T> = ServerAck<T>;
 
 type SocketLike = {
   connected: boolean;
@@ -38,10 +38,6 @@ function readSession(): AuthSession | null {
   }
 }
 
-function emitAck<T>(socket: SocketLike, event: string, payload: unknown): Promise<Ack<T>> {
-  return new Promise((resolve) => socket.emit(event, payload, resolve));
-}
-
 function messageFor(code: string): string {
   const messages: Record<string, string> = {
     UNAUTHENTICATED: 'Your session expired. Please sign in again.',
@@ -58,6 +54,9 @@ function messageFor(code: string): string {
     ILLEGAL_ACTION: 'That action is no longer available.',
     GAME_IN_PROGRESS: 'You cannot leave while a game is in progress.',
     DATABASE_UNAVAILABLE: 'The game server database is unavailable.',
+    SERVER_TIMEOUT: 'The game server did not respond. Your table is preserved; reconnecting will restore it.',
+    INVALID_SERVER_ACK: 'The game server returned an invalid response. Please retry.',
+    SOCKET_EMIT_FAILED: 'The request could not be sent. Check your connection.'
   };
   return messages[code] ?? code.replaceAll('_', ' ').toLowerCase();
 }
@@ -137,32 +136,71 @@ export function App() {
       auth: { accessToken: session.access_token },
       transports: ['websocket', 'polling'],
       reconnection: true,
-      reconnectionAttempts: 8,
+      reconnectionAttempts: Infinity,
+      reconnectionDelay: 1_000,
+      reconnectionDelayMax: 10_000,
+      randomizationFactor: 0.5,
+      timeout: 10_000,
     });
     socketRef.current = socket;
 
+    let recoveryAttempt = 0;
+    let hasConnectedBefore = false;
     const onConnect = async () => {
+      const attempt = ++recoveryAttempt;
+      const isReconnect = hasConnectedBefore;
+      hasConnectedBefore = true;
       setConnected(true);
       setError('');
       const code = roomCodeRef.current;
-      if (!code) return;
-      const roomResult = await emitAck<Room>(socket, 'room:get', { code });
+      if (!code) {
+        if (isReconnect) setNotice('Connection restored.');
+        return;
+      }
+      if (isReconnect) setNotice('Connection restored. Rejoining your table…');
+      setGame(null);
+      const roomResult = await emitAckWithTimeout<Room>(socket, 'room:get', { code });
+      if (attempt !== recoveryAttempt || !socket.connected) return;
       if (!roomResult.ok) {
-        sessionStorage.removeItem(ROOM_KEY);
-        roomCodeRef.current = null;
-        setRoom(null);
-        setGame(null);
-        setNotice(messageFor(roomResult.error));
+        if (shouldClearStoredRoom(roomResult.error)) {
+          sessionStorage.removeItem(ROOM_KEY);
+          roomCodeRef.current = null;
+          setRoom(null);
+          setGame(null);
+          setNotice(messageFor(roomResult.error));
+        } else {
+          setNotice('Could not restore the table yet. Your membership is preserved; the client will retry after reconnecting.');
+        }
         return;
       }
       setRoom(roomResult.data);
-      const gameResult = await emitAck<GameView>(socket, 'game:get', { code });
-      if (gameResult.ok) setGame(gameResult.data);
+      const gameResult = await emitAckWithTimeout<GameView>(socket, 'game:get', { code });
+      if (attempt !== recoveryAttempt || !socket.connected) return;
+      if (gameResult.ok) {
+        setGame((current) => current && current.roomCode === gameResult.data.roomCode && current.version > gameResult.data.version
+          ? current
+          : gameResult.data);
+        setNotice(isReconnect ? 'Your table is back in sync.' : '');
+      } else if (gameResult.error === 'GAME_NOT_STARTED') {
+        setGame(null);
+        setNotice('');
+      } else {
+        setNotice('Room restored, but the latest game state could not be loaded. It will be retried on the next connection.');
+      }
     };
-    const onDisconnect = () => setConnected(false);
+    const onDisconnect = () => {
+      recoveryAttempt += 1;
+      setConnected(false);
+      setNotice('Connection lost. Reconnecting automatically…');
+    };
     const onConnectError = (cause: Error) => {
       setConnected(false);
-      setError(messageFor(cause.message || 'UNAUTHENTICATED'));
+      const code = cause.message || '';
+      if (code.includes('UNAUTHENTICATED')) {
+        setError(messageFor('UNAUTHENTICATED'));
+      } else {
+        setNotice('Unable to reach the game server. Automatic reconnection is still active.');
+      }
     };
     const onRoomUpdated = (updated: Room | null) => {
       if (!updated || updated.code === roomCodeRef.current) {
@@ -175,7 +213,11 @@ export function App() {
       }
     };
     const onGameUpdated = (updated: GameView) => {
-      if (updated?.roomCode === roomCodeRef.current) setGame(updated);
+      if (updated?.roomCode === roomCodeRef.current) {
+        setGame((current) => current && current.roomCode === updated.roomCode && current.version > updated.version
+          ? current
+          : updated);
+      }
     };
 
     socket.on('connect', onConnect);
@@ -229,7 +271,7 @@ export function App() {
     setBusy(true);
     setError('');
     setNotice('');
-    const result = await emitAck<Room>(socket, event, payload);
+    const result = await emitAckWithTimeout<Room>(socket, event, payload);
     setBusy(false);
     if (!result.ok) {
       setError(messageFor(result.error));
@@ -244,10 +286,13 @@ export function App() {
 
   async function startGame() {
     const socket = socketRef.current;
-    if (!socket || !room) return;
+    if (!socket?.connected || !room) {
+      setNotice('Reconnect to the game server before starting the game.');
+      return;
+    }
     setBusy(true);
     setError('');
-    const result = await emitAck<GameView>(socket, 'game:start', { code: room.code });
+    const result = await emitAckWithTimeout<GameView>(socket, 'game:start', { code: room.code });
     setBusy(false);
     if (!result.ok) {
       setError(messageFor(result.error));
@@ -258,10 +303,13 @@ export function App() {
 
   async function sendAction(action: Record<string, unknown>) {
     const socket = socketRef.current;
-    if (!socket || !game || !room) return;
+    if (!socket?.connected || !game || !room) {
+      setNotice('You are offline. Reconnect before making a move.');
+      return;
+    }
     setBusy(true);
     setError('');
-    const result = await emitAck<GameView>(socket, 'game:action', {
+    const result = await emitAckWithTimeout<GameView>(socket, 'game:action', {
       code: room.code,
       expectedVersion: game.version,
       idempotencyKey: crypto.randomUUID(),
@@ -270,7 +318,7 @@ export function App() {
     setBusy(false);
     if (!result.ok) {
       setError(messageFor(result.error));
-      const refreshed = await emitAck<GameView>(socket, 'game:get', { code: room.code });
+      const refreshed = await emitAckWithTimeout<GameView>(socket, 'game:get', { code: room.code });
       if (refreshed.ok) setGame(refreshed.data);
       return;
     }
@@ -279,8 +327,12 @@ export function App() {
 
   function leaveRoom() {
     const socket = socketRef.current;
+    if (!socket?.connected && room) {
+      setNotice('Reconnect before leaving the room so your membership can be removed safely.');
+      return;
+    }
     if (socket && room) {
-      void emitAck(socket, 'room:leave', { code: room.code }).then((result) => {
+      void emitAckWithTimeout(socket, 'room:leave', { code: room.code }).then((result) => {
         if (!result.ok) setError(messageFor(result.error));
       });
     }
@@ -364,8 +416,8 @@ export function App() {
             {room.players.map((player) => <div className="room-player" key={player.userId}><span className="avatar">{player.seat + 1}</span><div><b>{player.userId === room.hostUserId ? 'Host' : `Player ${player.seat + 1}`}</b><small>Seat {player.seat + 1}{player.userId === session.user.id ? ' · You' : ''}</small></div></div>)}
             {Array.from({ length: Math.max(0, room.maxPlayers - room.players.length) }, (_, index) => <div className="room-player" key={`empty-${index}`}><span className="avatar">+</span><div><b>Waiting for player</b><small>Open seat</small></div></div>)}
           </div>
-          {isHost ? <button className="primary" disabled={busy || room.players.length < 2} onClick={() => void startGame()}>Start game</button> : <p className="muted">Waiting for the host to start the game…</p>}
-          <button onClick={leaveRoom}>Leave room</button>
+          {isHost ? <button className="primary" disabled={!connected || busy || room.players.length < 2} onClick={() => void startGame()}>Start game</button> : <p className="muted">Waiting for the host to start the game…</p>}
+          <button disabled={!connected} onClick={leaveRoom}>Leave room</button>
         </section>
       )}
 
@@ -389,7 +441,7 @@ export function App() {
           <div className="action-panel">
             <div><h3>{game.phase === 'complete' ? 'Hand settled' : myTurn ? 'Your turn' : 'Waiting for your turn'}</h3><p className="muted tiny">{game.phase === 'complete' ? `Winner: ${game.result?.winners.map((id) => game.players.find((player) => player.id === id)?.name ?? `Seat ${id + 1}`).join(', ')} · ${game.result?.pot ?? 0} chips` : myTurn ? `Choose an action. The server validates every move.${turnSecondsRemaining !== null ? ` · ${turnSecondsRemaining}s remaining` : ''}` : `Seat ${game.turnPlayerId + 1} is playing.`}</p></div>
             {game.phase === 'betting' && <div className="actions">
-              {legal?.canView && <button disabled={busy} onClick={() => void sendAction({ type: 'view' })}>View cards</button>}
+              {legal?.canView && <button disabled={!connected || busy} onClick={() => void sendAction({ type: 'view' })}>View cards</button>}
               {legal?.canPack && <button disabled={busy} onClick={() => void sendAction({ type: 'pack' })}>Pack</button>}
               {legal?.canChaal && <button className="primary" disabled={busy} onClick={() => void sendAction({ type: 'chaal' })}>Chaal</button>}
               {legal?.canRaise && legal.nextRaiseStake !== null && <button disabled={busy} onClick={() => void sendAction({ type: 'raise', toBlindStake: legal.nextRaiseStake! })}>Raise to {legal.nextRaiseStake}</button>}
@@ -397,7 +449,7 @@ export function App() {
               {legal?.sideshowTargets.map((target) => <button key={target} disabled={busy} onClick={() => void sendAction({ type: 'sideshow', targetPlayerId: target })}>Sideshow · Seat {target + 1}</button>)}
               {!myTurn && <button disabled>Waiting…</button>}
             </div>}
-            {game.phase === 'complete' && <button onClick={leaveRoom}>Return to lobby</button>}
+            {game.phase === 'complete' && <button disabled={!connected} onClick={leaveRoom}>Return to lobby</button>}
           </div>
         </section>
       )}
