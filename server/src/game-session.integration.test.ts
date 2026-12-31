@@ -120,6 +120,28 @@ test("PostgreSQL game-session concurrency, idempotency, authorization and settle
   assert.equal(startedRoom.rows[0].status, "in_progress");
 
   const duplicateStart = await startRoom("ABC234");
+
+  // A non-member must not create a receipt or mutate the game, even with a
+  // syntactically valid action and idempotency key.
+  await assert.rejects(
+    repository.act("ABC234", "outsider", duplicateStart.version, "outsider-action-0001", { type: "view" }),
+    (error: unknown) => error instanceof GameSessionError && error.code === "NOT_ROOM_MEMBER",
+  );
+  // Membership alone is insufficient: only the current turn owner may act.
+  await assert.rejects(
+    repository.act("ABC234", "user-b", duplicateStart.version, "wrong-turn-action-001", { type: "view" }),
+    (error: unknown) => error instanceof GameSessionError && error.code === "ILLEGAL_ACTION",
+  );
+  const unchangedAfterRejectedActions = await pool.query(
+    "SELECT version, state FROM game_sessions WHERE room_code = 'ABC234'",
+  );
+  assert.equal(unchangedAfterRejectedActions.rows[0].version, duplicateStart.version);
+  assert.equal(unchangedAfterRejectedActions.rows[0].state.history.length, 0);
+  const rejectedActionReceipts = await pool.query(
+    "SELECT COUNT(*)::int AS count FROM game_action_receipts WHERE room_code = 'ABC234'",
+  );
+  assert.equal(rejectedActionReceipts.rows[0].count, 0);
+
   const duplicateKey = "same-action-key-0001";
   const duplicateResults = await Promise.all([
     repository.act("ABC234", "user-a", duplicateStart.version, duplicateKey, { type: "view" }),
