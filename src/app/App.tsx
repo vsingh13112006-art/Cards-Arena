@@ -56,7 +56,8 @@ function messageFor(code: string): string {
     DATABASE_UNAVAILABLE: 'The game server database is unavailable.',
     SERVER_TIMEOUT: 'The game server did not respond. Your table is preserved; reconnecting will restore it.',
     INVALID_SERVER_ACK: 'The game server returned an invalid response. Please retry.',
-    SOCKET_EMIT_FAILED: 'The request could not be sent. Check your connection.'
+    SOCKET_EMIT_FAILED: 'The request could not be sent. Check your connection.',
+    RATE_LIMITED: 'You are sending actions too quickly. Wait a moment, then try again.'
   };
   return messages[code] ?? code.replaceAll('_', ' ').toLowerCase();
 }
