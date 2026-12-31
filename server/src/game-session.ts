@@ -2,6 +2,7 @@ import { Pool, type PoolClient } from "pg";
 import { z } from "zod";
 import { applyBettingAction, createBettingState, legalBettingActions, PROPOSED_BETTING_RULES, type BettingAction, type BettingState } from "../../src/game/betting-state.js";
 import { deal } from "../../src/game/deal.js";
+import type { PlayerGameView } from "../../src/shared/protocol.js";
 
 const actionSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("view") }).strict(),
@@ -16,27 +17,7 @@ export class GameSessionError extends Error {
   constructor(public readonly code: string) { super(code); this.name = "GameSessionError"; }
 }
 
-export interface PlayerGameView {
-  roomCode: string;
-  phase: BettingState["phase"];
-  version: number;
-  pot: number;
-  currentBlindStake: number;
-  turnPlayerId: number;
-  raiseCount: number;
-  players: Array<{
-    id: number;
-    name: string;
-    chips: number;
-    mode: "blind" | "seen";
-    status: string;
-    cards: BettingState["players"][number]["cards"] | null;
-    isYou: boolean;
-  }>;
-  legalActions: ReturnType<typeof legalBettingActions> | null;
-  result: BettingState["result"];
-  history: BettingState["history"];
-}
+export type { PlayerGameView } from "../../src/shared/protocol.js";
 
 type SessionRow = { room_code: string; state: BettingState; version: number };
 type MemberRow = { user_id: string; seat: number };

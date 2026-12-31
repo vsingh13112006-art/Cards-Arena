@@ -1,6 +1,7 @@
+import type { PublicRoom } from "../../src/shared/protocol.js";
+export type { PublicRoom } from "../../src/shared/protocol.js";
 import { randomInt } from "node:crypto";
 export const MAX_ROOM_PLAYERS = 6;
-export interface PublicRoom { code: string; hostUserId: string; createdAt: number; maxPlayers: number; players: Array<{ userId: string; seat: number }> }
 interface Member { userId: string; socketId: string; seat: number }
 interface Room { code: string; hostUserId: string; createdAt: number; maxPlayers: number; members: Member[] }
 export class RoomError extends Error { constructor(public readonly code: string) { super(code); this.name = "RoomError"; } }

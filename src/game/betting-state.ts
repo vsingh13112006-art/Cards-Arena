@@ -80,6 +80,7 @@ export interface LegalBettingActions {
   canChaal: boolean;
   canRaise: boolean;
   canShow: boolean;
+  nextRaiseStake: number | null;
   sideshowTargets: number[];
 }
 
@@ -261,7 +262,7 @@ export function createBettingState(
 export function legalBettingActions(state: BettingState): LegalBettingActions {
   assertBettingState(state);
   if (state.phase !== 'betting') {
-    return { canView: false, canPack: false, canChaal: false, canRaise: false, canShow: false, sideshowTargets: [] };
+    return { canView: false, canPack: false, canChaal: false, canRaise: false, canShow: false, nextRaiseStake: null, sideshowTargets: [] };
   }
   const player = state.players.find(candidate => candidate.id === state.turnPlayerId)!;
   const cost = applicableStake(state, player);
@@ -272,17 +273,19 @@ export function legalBettingActions(state: BettingState): LegalBettingActions {
       || (() => { const distance = Math.abs(state.players.indexOf(candidate) - state.players.indexOf(player)); return Math.min(distance, state.players.length - distance) === 1; })()
     ))
     .map(candidate => candidate.id);
+  const candidateRaiseStake = state.currentBlindStake + state.rules.minRaiseIncrement;
+  const nextRaiseStake = state.raiseCount < state.rules.maxRaises
+    && candidateRaiseStake <= state.rules.maxBlindStake
+    && player.chips >= applicableStake({ ...state, currentBlindStake: candidateRaiseStake }, player)
+      ? candidateRaiseStake
+      : null;
   return {
     canView: player.mode === 'blind',
     canPack: true,
     canChaal: player.chips >= cost,
-    canRaise: state.raiseCount < state.rules.maxRaises
-      && state.currentBlindStake + state.rules.minRaiseIncrement <= state.rules.maxBlindStake
-      && player.chips >= applicableStake({
-        ...state,
-        currentBlindStake: state.currentBlindStake + state.rules.minRaiseIncrement,
-      }, player),
+    canRaise: nextRaiseStake !== null,
     canShow: active.length === 2 && player.chips >= cost,
+    nextRaiseStake,
     sideshowTargets,
   };
 }

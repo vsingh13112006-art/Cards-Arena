@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { CardView } from '../components/CardView';
-import type { Card } from '../game/deck';
+import type { PublicRoom, PlayerGameView, ServerAck } from '../shared/protocol';
 
 type AuthSession = {
   access_token: string;
@@ -8,43 +8,9 @@ type AuthSession = {
   user: { id: string; email?: string };
 };
 
-type Room = {
-  code: string;
-  hostUserId: string;
-  createdAt: number;
-  maxPlayers: number;
-  players: Array<{ userId: string; seat: number }>;
-};
-
-type GameView = {
-  roomCode: string;
-  phase: 'betting' | 'complete';
-  version: number;
-  pot: number;
-  currentBlindStake: number;
-  turnPlayerId: number;
-  raiseCount: number;
-  players: Array<{
-    id: number;
-    name: string;
-    chips: number;
-    mode: 'blind' | 'seen';
-    status: 'active' | 'folded' | 'winner' | 'eliminated';
-    cards: Card[] | null;
-    isYou: boolean;
-  }>;
-  legalActions: {
-    canView: boolean;
-    canPack: boolean;
-    canChaal: boolean;
-    canRaise: boolean;
-    canShow: boolean;
-    sideshowTargets: number[];
-  } | null;
-  result: { winners: number[]; reason: string; pot: number } | null;
-};
-
-type Ack<T> = { ok: true; data: T } | { ok: false; error: string };
+type Room = PublicRoom;
+type GameView = PlayerGameView;
+type Ack<T> = ServerAck<T>;
 
 type SocketLike = {
   connected: boolean;
@@ -400,7 +366,7 @@ export function App() {
               {legal?.canView && <button disabled={busy} onClick={() => void sendAction({ type: 'view' })}>View cards</button>}
               {legal?.canPack && <button disabled={busy} onClick={() => void sendAction({ type: 'pack' })}>Pack</button>}
               {legal?.canChaal && <button className="primary" disabled={busy} onClick={() => void sendAction({ type: 'chaal' })}>Chaal</button>}
-              {legal?.canRaise && <button disabled={busy} onClick={() => void sendAction({ type: 'raise', toBlindStake: game.currentBlindStake + 10 })}>Raise to {game.currentBlindStake + 10}</button>}
+              {legal?.canRaise && legal.nextRaiseStake !== null && <button disabled={busy} onClick={() => void sendAction({ type: 'raise', toBlindStake: legal.nextRaiseStake! })}>Raise to {legal.nextRaiseStake}</button>}
               {legal?.canShow && <button disabled={busy} onClick={() => void sendAction({ type: 'show' })}>Show</button>}
               {legal?.sideshowTargets.map((target) => <button key={target} disabled={busy} onClick={() => void sendAction({ type: 'sideshow', targetPlayerId: target })}>Sideshow · Seat {target + 1}</button>)}
               {!myTurn && <button disabled>Waiting…</button>}
